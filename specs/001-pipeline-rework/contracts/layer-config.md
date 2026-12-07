@@ -4,8 +4,9 @@
 name: NGC628_full_01           # required; output <target>/<name>.png
 default_blend: screen          # optional; default "add"
 stretch:                       # optional
-  soft: 0.05                   # asinh softening, > 0 (smaller = stronger stretch)
+  soft: 0.1                    # asinh softening, > 0 (smaller = stronger stretch)
   white_percentile: 99.8       # luminance percentile mapped to white, 50–100
+  black_percentile: 10         # luminance percentile mapped to black, 0–50
 layers:                        # required, at least one
 - file: background.png         # required (see "Sources")
   color: false                 # optional, default true for aligned layers, false for composites

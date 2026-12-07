@@ -85,17 +85,44 @@ def read_layer_header(path: Path) -> fits.Header:
     return fits.getheader(path, 0)
 
 
+def preview_cache_path(path: Path, preview: int) -> Path:
+    """Where the shrunk copy of an aligned layer is cached: ``aligned/preview<N>/<stem>.fits``."""
+    return Path(path).parent / f"preview{preview}" / Path(path).name
+
+
 def read_layer(path: Path, preview: int | None = None) -> AlignedLayer:
+    """Read an aligned layer, optionally shrunk by ``preview``.
+
+    Shrunk layers are cached next to the full one and reused while they are newer than it,
+    so repeated previews do not decompress the full-resolution data again.
+    """
+    if preview and preview > 1:
+        cache = preview_cache_path(path, preview)
+        if cache.exists() and cache.stat().st_mtime_ns >= Path(path).stat().st_mtime_ns:
+            return read_layer(cache)
+        layer = _read_layer(path)
+        small = AlignedLayer(
+            stem=layer.stem,
+            filter=layer.filter,
+            data=block_reduce(layer.data, preview),
+            mask=block_reduce(layer.mask, preview) if layer.mask is not None else None,
+            wcs=layer.wcs.slice((slice(None, None, preview), slice(None, None, preview))),
+            clip=layer.clip,
+            fingerprint=layer.fingerprint,
+        )
+        cache.parent.mkdir(exist_ok=True)
+        write_layer(cache, small)
+        return small
+    return _read_layer(path)
+
+
+def _read_layer(path: Path) -> AlignedLayer:
     with fits.open(path, memmap=False) as hdul:
         h = hdul[0].header
         sci = hdul["SCI"]
         data = np.asarray(sci.data, dtype=np.float32)
         wcs = WCS(sci.header).celestial
         mask = np.asarray(hdul["MASK"].data, dtype=np.uint8) if "MASK" in hdul else None
-    if preview and preview > 1:
-        data = block_reduce(data, preview)
-        mask = block_reduce(mask, preview) if mask is not None else None
-        wcs = wcs.slice((slice(None, None, preview), slice(None, None, preview)))
     return AlignedLayer(
         stem=h["STEM"],
         filter=filters.lookup(h["FILTER"], h.get("INSTRUME")),

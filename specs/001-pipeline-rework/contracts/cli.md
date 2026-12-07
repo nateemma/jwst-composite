@@ -13,7 +13,7 @@ jwstcomp run [TARGET ...] [--all] [--steps STEPS] [--config NAME ...]
 |--------|---------|
 | `TARGET ...` | One or more target directories. |
 | `--all` | Every subdirectory of the current directory that contains `*_i2d.fits` and does not start with `_` or `.`. Mutually exclusive with `TARGET`. |
-| `--steps` | Comma-separated subset of `align,configs,compose`. Default: all three. Always executed in that order. |
+| `--steps` | Comma-separated subset of `align,configs,compose`. Default: all three. Executed as: write configs, align, compose (configs first because it is cheap and all configs are validated before slow work). |
 | `--config NAME` | Compose only these configs (file name or output `name`), plus any composites they depend on. Repeatable. |
 | `--force` | Re-run the selected steps even when up to date. For `configs`, overwrite existing generated configs. |
 | `--preview N` | Compose from layers block-averaged by factor N (integer ≥ 2); writes `<name>_preview.png`. Does not affect `align`. |

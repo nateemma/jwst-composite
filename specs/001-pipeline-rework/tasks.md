@@ -75,7 +75,7 @@ filter's isolated contribution is within 5° of its table colour (SC-001); brown
 - [X] T021 [US1] Implement `render(config, target, preview=None)`: load one layer at a time, colourise, weight by opacity × mask × footprint, `apply_layer`, single `lupton_asinh` at the end, write `<name>.png` (8-bit RGB, `flipud` so north is up) via atomic write in `src/jwstcomp/compose.py` per research.md R1, R10, R11
 - [X] T022 [US1] Integration test: render an all-layers `add` config on the synthetic target; each filter-only region's hue is within 5° of its table colour in `tests/integration/test_synthetic_target.py`
 - [X] T023 [US1] Implement `tools/colour_report.py`: brown fraction of one image (research.md R14), comparison of two images, and a side-by-side before/after PNG (downscaled)
-- [ ] T024 [US1] Validate on NGC628: copy old `NGC628/composite.png` and `NGC628/NGC628_full_01.png` to `baseline/NGC628/` (git-ignored), align NGC628, render an all-filters masked `add` config, run `tools/colour_report.py`, record results in `specs/001-pipeline-rework/validation.md`; tune default `soft`/`white_percentile` in `src/jwstcomp/config.py` if the image is too dark or too bright
+- [X] T024 [US1] Validate on NGC628: copy old `NGC628/composite.png` and `NGC628/NGC628_full_01.png` to `baseline/NGC628/` (git-ignored), align NGC628, render an all-filters masked `add` config, run `tools/colour_report.py`, record results in `specs/001-pipeline-rework/validation.md`; tune default `soft`/`white_percentile` in `src/jwstcomp/config.py` if the image is too dark or too bright
 
 **Checkpoint**: The colour defect is fixed for aligned-layer composites (MVP)
 
@@ -97,7 +97,7 @@ renders from linear composites
 - [X] T026 [US2] Write the un-stretched linear composite to `composites/<name>.fits` (float32 RGB cube, lossless compression, mosaic WCS, normalised so white-percentile luminance = 1) alongside the PNG in `src/jwstcomp/compose.py` per data-model.md Composite outputs and research.md R4
 - [X] T027 [US2] Resolve composite sources (`nircam.png`, `background.png`, `composite.png`, `<name>.png`, `<name>`) to `composites/<name>.fits`, colourise composite luminance when `colour`/`map` is set, and build the dependency graph with topological ordering and cycle errors in `src/jwstcomp/config.py` and `src/jwstcomp/compose.py` per research.md R7
 - [X] T028 [US2] Integration test: synthetic target renders `nircam` → `background` → full chain from linear composites; the full image matches rendering the same layers directly within float tolerance in `tests/integration/test_synthetic_target.py`
-- [ ] T029 [US2] Validate on NGC628: render `nircam`, `background` and `NGC628_full_01` with the existing (legacy) configs; compare with baseline via `tools/colour_report.py` (SC-002 ≥ 75% brown reduction); add results and the before/after image path to `specs/001-pipeline-rework/validation.md`
+- [X] T029 [US2] Validate on NGC628: render `nircam`, `background` and `NGC628_full_01` with the existing (legacy) configs; compare with baseline via `tools/colour_report.py` (SC-002 ≥ 75% brown reduction); add results and the before/after image path to `specs/001-pipeline-rework/validation.md`
 
 **Checkpoint**: The full NGC628 chain renders correctly from full-precision intermediates
 
@@ -122,7 +122,7 @@ validation first, legacy configs accepted
 - [X] T034 [US3] Implement `generate_configs(target, force=False)` writing missing `config_nircam.yaml`, `config_composite.yaml`, `config_background.yaml`, `config.yaml` per contracts/layer-config.md "Generated configs" in `src/jwstcomp/config.py`
 - [X] T035 [US3] Implement step orchestration in `src/jwstcomp/pipeline.py`: `run_target(target, steps, configs, force, preview)` with validate-everything-first, per-step status (`ran`/`up-to-date`/`skipped`/`failed`), compose up-to-date check by mtimes in dependency order, `--config` selection including dependencies, preview outputs `<name>_preview.png` / `composites/<name>_preview<N>.fits`, and `discover_targets()` for `--all` per research.md R6 and data-model.md pipeline steps
 - [X] T036 [US3] Implement `src/jwstcomp/cli.py`: `run`, `check`, `filters` subcommands, logging setup (`-v`/`-q`), exit codes 0/1/2 per contracts/cli.md
-- [ ] T037 [US3] Validate on NGC628 and with `jwstcomp check --all`: record no-op re-run time (SC-004), config-edit re-run (SC-005), error latency (SC-006), preview time in `specs/001-pipeline-rework/validation.md`
+- [X] T037 [US3] Validate on NGC628 and with `jwstcomp check --all`: record no-op re-run time (SC-004), config-edit re-run (SC-005), error latency (SC-006), preview time in `specs/001-pipeline-rework/validation.md`
 
 **Checkpoint**: Day-to-day use goes through one command
 

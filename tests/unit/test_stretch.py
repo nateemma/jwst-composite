@@ -45,3 +45,17 @@ def test_block_reduce_rgb_and_uint8():
     assert block_reduce(rgb, 2).shape == (2, 3, 3)
     m = np.full((4, 4), 255, dtype=np.uint8)
     assert block_reduce(m, 2).dtype == np.uint8
+
+
+def test_black_point_hides_faint_and_keeps_hue():
+    from jwstcomp.stretch import lupton_asinh
+    rng = np.random.default_rng(1)
+    lum = rng.random((50, 50)).astype(np.float32)
+    colour = np.array([0.2, 0.6, 1.0], dtype=np.float32)
+    rgb = lum[..., None] * colour
+    out = lupton_asinh(rgb, soft=0.1, white_percentile=99, black_percentile=20)
+    faint = lum < np.percentile(lum, 19)
+    assert np.all(out[faint] == 0)
+    bright = out.max(axis=2) > 0.01
+    ratios = out[bright] / out[bright].max(axis=1, keepdims=True)
+    np.testing.assert_allclose(ratios, np.broadcast_to(colour / colour.max(), ratios.shape), atol=1e-5)

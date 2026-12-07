@@ -21,10 +21,15 @@ is the filter's table colour (RGB, 0–1). Layers are combined in this un-stretc
 Lupton-style stretch maps the result to display values:
 
 1. `L = (R + G + B) / 3`
-2. `w = percentile(L inside footprint, white_percentile)`; `x = L / w`
+2. `b, w = percentile(L inside footprint, black_percentile, white_percentile)`;
+   `x = max(L − b, 0) / (w − b)`
 3. `f(x) = asinh(x / soft) / asinh(1 / soft)`
-4. `RGB' = RGB × f(x) / x` (with `RGB' = 0` where `L = 0`)
+4. `RGB' = RGB × f(x) / L` (with `RGB' = 0` where `x = 0`), so the pixel's luminance becomes `f(x)`
 5. If `max(RGB') > 1` for a pixel, divide all three channels by that maximum.
+
+Defaults (tuned on NGC628, see validation.md): `soft = 0.1`, `white_percentile = 99.8`,
+`black_percentile = 10`. Without a black point the faint, noisy sky across the whole NIRCam field
+was lifted to a uniform yellow-green veil.
 
 The stretched values are written directly as 8-bit display values (no separate sRGB gamma), as
 `astropy.visualization.make_lupton_rgb` does.

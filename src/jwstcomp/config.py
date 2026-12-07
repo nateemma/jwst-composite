@@ -18,8 +18,9 @@ from jwstcomp.filters import RGB
 log = logging.getLogger(__name__)
 
 DEFAULT_BLEND = "add"
-DEFAULT_SOFT = 0.05
+DEFAULT_SOFT = 0.1
 DEFAULT_WHITE_PERCENTILE = 99.8
+DEFAULT_BLACK_PERCENTILE = 10.0
 DEFAULT_GATE_THRESHOLD = 0.13
 CONFIG_GLOB = "config*.yaml"
 
@@ -40,7 +41,7 @@ LEGACY_BLEND: dict[str, tuple[str, bool]] = {
 REMOVED_BLEND = {"divide": "use 'subtract' or 'multiply'"}
 
 TOP_KEYS = {"name", "default_blend", "stretch", "layers"}
-STRETCH_KEYS = {"soft", "white_percentile"}
+STRETCH_KEYS = {"soft", "white_percentile", "black_percentile"}
 LAYER_KEYS = {"file", "color", "colour", "map", "mask", "opacity", "blend", "gate",
               "mask_blacks", "gate_threshold"}
 
@@ -83,6 +84,7 @@ class LayerSpec:
 class Stretch:
     soft: float = DEFAULT_SOFT
     white_percentile: float = DEFAULT_WHITE_PERCENTILE
+    black_percentile: float = DEFAULT_BLACK_PERCENTILE
 
 
 @dataclass
@@ -183,10 +185,12 @@ def parse_config(
             errors.append(f"{fname}: stretch: unknown key '{key}'")
         soft = raw_stretch.get("soft", DEFAULT_SOFT)
         white = raw_stretch.get("white_percentile", DEFAULT_WHITE_PERCENTILE)
+        black = raw_stretch.get("black_percentile", DEFAULT_BLACK_PERCENTILE)
         soft = _number(soft, f"{fname}: stretch", "soft", 0, 10, errors, inclusive_lo=False)
         white = _number(white, f"{fname}: stretch", "white_percentile", 50, 100, errors)
-        if soft is not None and white is not None:
-            stretch = Stretch(soft, white)
+        black = _number(black, f"{fname}: stretch", "black_percentile", 0, 50, errors)
+        if soft is not None and white is not None and black is not None:
+            stretch = Stretch(soft, white, black)
 
     raw_layers = data.get("layers")
     if not isinstance(raw_layers, list) or not raw_layers:

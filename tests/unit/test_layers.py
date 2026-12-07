@@ -77,3 +77,20 @@ def test_atomic_write_replaces_on_success(tmp_path):
     with atomic_write(target) as tmp:
         tmp.write_text("new")
     assert target.read_text() == "new"
+
+
+def test_preview_cache_reused_and_refreshed(tmp_path):
+    from jwstcomp import layers
+    import os
+    n = 16
+    data = np.arange(n * n, dtype=np.float32).reshape(n, n)
+    w = WCS(naxis=2); w.wcs.ctype = ["RA---TAN", "DEC--TAN"]; w.wcs.cdelt = [-1e-5, 1e-5]
+    path = tmp_path / "s.fits"
+    layers.write_layer(path, AlignedLayer("s", FILTERS["F200W"], data, None, w, (0, 1), "x"))
+    first = layers.read_layer(path, preview=4)
+    cache = layers.preview_cache_path(path, 4)
+    assert cache.exists() and first.data.shape == (4, 4)
+    np.testing.assert_allclose(layers.read_layer(path, preview=4).data, first.data)
+    layers.write_layer(path, AlignedLayer("s", FILTERS["F200W"], data * 2, None, w, (0, 1), "x"))
+    os.utime(path, ns=(cache.stat().st_mtime_ns + 10**9,) * 2)
+    np.testing.assert_allclose(layers.read_layer(path, preview=4).data, first.data * 2)

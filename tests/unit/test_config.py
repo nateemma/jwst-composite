@@ -103,7 +103,8 @@ def test_mask_on_composite_ignored_with_warning():
 
 def test_stretch_validation():
     cfg = ok({"name": "x", "stretch": {"soft": 0.2, "white_percentile": 99}, "layers": [{"file": "jw1_miri_f1130w"}]})
-    assert cfg.stretch.soft == 0.2
+    assert cfg.stretch.soft == 0.2 and cfg.stretch.black_percentile == config.DEFAULT_BLACK_PERCENTILE
+    assert "black_percentile" in errors({"name": "x", "stretch": {"black_percentile": 80}, "layers": [{"file": "jw1_miri_f1130w"}]})
     assert "soft" in errors({"name": "x", "stretch": {"soft": 0}, "layers": [{"file": "jw1_miri_f1130w"}]})
 
 

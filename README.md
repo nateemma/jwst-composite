@@ -64,7 +64,7 @@ Options for `run`:
 | `--steps align,configs,compose` | Run only these steps. The default is all three. |
 | `--config NAME` | Compose only this config (file name or output name), plus anything it depends on. Repeatable. |
 | `--force` | Redo steps even if up to date. With `configs`, also overwrite generated configs. |
-| `--preview N` | Compose from layers shrunk by a factor N, for fast iteration. Writes `<name>_preview.png`. |
+| `--preview N` | Compose from layers shrunk by a factor N, for fast iteration. Writes `<name>_preview.png`. The shrunk layers are cached in `aligned/preview<N>/`, so only the first preview is slow. |
 | `-v` / `-q` | More or less output. |
 
 Every config for every target is checked **before** any slow work starts. If there is a
@@ -82,7 +82,7 @@ are re-rendered; alignment is never repeated.
  *_i2d.fits, *_segm.fits
         │
         ├──▶ configs   write any missing config*.yaml (never overwrites yours)
-        │
+        │              (runs first: cheap, and every config is validated up front)
         ├──▶ align     → aligned/<stem>.fits       (slow, once per target)
         │
         └──▶ compose   → <name>.png for every config
@@ -116,7 +116,8 @@ are re-rendered; alignment is never repeated.
   channels of each pixel by the same factor, so colours are kept exactly.
 
 Stretch settings can be changed per config (see below). Smaller `soft` values give a
-stronger stretch and brighter faint detail.
+stronger stretch and brighter faint detail. `black_percentile` sets how much of the
+faintest background is pushed to black; raise it if the sky looks noisy.
 
 ---
 
@@ -126,8 +127,9 @@ stronger stretch and brighter faint detail.
 name: NGC628_full_01          # output: NGC628/NGC628_full_01.png
 default_blend: screen         # used by layers without `blend` (default: add)
 stretch:                      # optional
-  soft: 0.05                  # asinh softening; smaller = brighter faint detail
+  soft: 0.1                   # asinh softening; smaller = brighter faint detail
   white_percentile: 99.8      # brightness percentile mapped to white
+  black_percentile: 10        # brightness percentile mapped to black (hides sky noise)
 layers:
 - file: background.png        # another config's output (here: name "background")
   blend: normal
@@ -207,7 +209,7 @@ writes a downscaled before/after comparison.
 |------|----------|
 | `src/jwstcomp/` | The library and CLI: `filters`, `fitsio`, `stretch`, `colour`, `masks`, `blend`, `layers`, `align`, `config`, `compose`, `pipeline`, `cli`. |
 | `tests/` | `unit/` for the image maths; `integration/` for whole-pipeline runs on synthetic data and for loading every real config. |
-| `tools/` | Developer utilities. |
+| `tools/` | Developer utilities: `colour_report.py`, and `import_legacy_pngs.py` (builds approximate `aligned/` layers from the old 8-bit `*_img.png` files, for trying the compose step without re-aligning). |
 | `experiments/legacy/` | The previous scripts, for comparison. |
 | `specs/` | Spec Kit design documents (spec, plan, research, tasks). |
 | `.specify/memory/constitution.md` | Project principles. |

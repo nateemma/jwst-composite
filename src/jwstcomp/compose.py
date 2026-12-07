@@ -117,7 +117,10 @@ def render(
     if write_linear:
         layers.write_composite(out.linear, acc, footprint, wcs)
 
-    display = lupton_asinh(acc, footprint, config.stretch.soft, config.stretch.white_percentile)
+    display = lupton_asinh(
+        acc, footprint, config.stretch.soft, config.stretch.white_percentile,
+        config.stretch.black_percentile,
+    )
     del acc
     image = np.round(display * 255.0).astype(np.uint8)
     del display
