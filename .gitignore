@@ -19,3 +19,9 @@ __pycache__/
 # Inside target directories, keep only the layer configs
 /*/*
 !/*/config*.yaml
+
+# Spec Kit and Claude Code project files (not target data)
+!/.claude/**
+!/.specify/**
+!/specs/**
+/.claude/settings.local.json
