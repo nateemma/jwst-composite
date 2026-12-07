@@ -1,0 +1,14 @@
+name: ARP142_full_01
+default_blend: color_mix
+layers:
+# - {file: background.png, color: false, mask: false, opacity: 1.0, mask_blacks: false, blend: normal}
+- {file: composite.png, color: false, mask: false, opacity: 1.0, mask_blacks: false, blend: normal}
+- {file: jw06564-o002_t002_nircam_clear-f090w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}
+- {file: jw06564-o002_t002_nircam_clear-f150w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}
+- {file: jw06564-o002_t002_nircam_clear-f200w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}
+- {file: jw06564-o002_t002_nircam_clear-f277w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}
+- {file: jw06564-o002_t002_nircam_clear-f356w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}
+- {file: jw06564-o002_t002_nircam_clear-f444w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}
+- {file: jw06564-o001_t001_miri_f770w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}
+- {file: jw06564-o001_t001_miri_f1000w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}
+- {file: jw06564-o001_t001_miri_f1500w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}

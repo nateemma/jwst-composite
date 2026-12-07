@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# Data and generated images (too large for git; download from MAST and regenerate)
+*.fits
+*.png
+*.jpg
+*.tif
+*.tiff
+*.psd
+*.ecsv
+*.asdf
+*.npy
+
+# Inside target directories, keep only the layer configs
+/*/*
+!/*/config*.yaml

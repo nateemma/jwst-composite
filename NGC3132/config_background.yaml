@@ -1,0 +1,17 @@
+name: background
+default_blend: hue_mix
+layers:
+- {file: nircam.png, color: false, mask: false, opacity: 1.0, mask_blacks: false,
+  blend: normal}
+- {file: jw02733-o001_t001_nircam_clear-f090w_img.png, color: true, mask: true, opacity: 0.4,
+  mask_blacks: true, blend: custom_normal}
+- {file: jw02733-o001_t001_nircam_clear-f187n_img.png, color: true, mask: true, opacity: 0.4,
+  mask_blacks: true, blend: custom_normal}
+- {file: jw02733-o001_t001_nircam_clear-f212n_img.png, color: true, mask: true, opacity: 0.4,
+  mask_blacks: true, blend: custom_normal}
+- {file: jw02733-o001_t001_nircam_clear-f356w_img.png, color: true, mask: true, opacity: 0.4,
+  mask_blacks: true, blend: custom_normal}
+- {file: jw02733-o001_t001_nircam_f405n-f444w_img.png, color: true, mask: true, opacity: 0.4,
+  mask_blacks: true, blend: custom_normal}
+- {file: jw02733-o001_t001_nircam_f444w-f470n_img.png, color: true, mask: true, opacity: 0.4,
+  mask_blacks: true, blend: custom_normal}

@@ -1,0 +1,25 @@
+name: NGC628_full_01
+default_blend: hue_mix
+layers:
+- {file: background.png, color: false, mask: false, opacity: 1.0, mask_blacks: false,
+  blend: normal}
+- {file: jw01783-o908_t016_miri_f560w_img.png, color: true, mask: true, opacity: 0.3,
+  blend: color}
+- {file: jw01783-o908_t016_miri_f770w_img.png, color: true, mask: true, opacity: 0.3,
+  blend: color}
+- {file: jw02107-c1019_t018_miri_f770w_img.png, color: true, mask: true, opacity: 0.3,
+  blend: color}
+- {file: jw02107-o039_t018_miri_f770w_img.png, color: true, mask: true, opacity: 0.3,
+  blend: color}
+- {file: jw02107-c1019_t018_miri_f1000w_img.png, color: true, mask: true, opacity: 0.3,
+  blend: color}
+- {file: jw02107-o039_t018_miri_f1000w_img.png, color: true, mask: true, opacity: 0.3,
+  blend: color}
+- {file: jw02107-c1019_t018_miri_f1130w_img.png, color: true, mask: true, opacity: 0.3,
+  blend: color}
+- {file: jw02107-o039_t018_miri_f1130w_img.png, color: true, mask: true, opacity: 0.3,
+  blend: color}
+- {file: jw02107-c1019_t018_miri_f2100w_img.png, color: true, mask: true, opacity: 0.3,
+  blend: color}
+- {file: jw02107-o039_t018_miri_f2100w_img.png, color: true, mask: true, opacity: 0.3,
+  blend: color}

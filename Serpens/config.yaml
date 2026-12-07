@@ -1,0 +1,15 @@
+name: Serpens_full_01
+default_blend: hue_mix
+layers:
+- {file: background.png, color: false, mask: false, opacity: 1.0, mask_blacks: false, blend: normal}
+# - {file: jw01611-o002_t004_nircam_clear-f140m_img.png, color: true, mask: true, opacity: 0.5, blend: hue_mix}
+# - {file: jw01611-o002_t004_nircam_clear-f210m_img.png, color: true, mask: true, opacity: 0.5, blend: hue_mix}
+# - {file: jw01611-o002_t004_nircam_clear-f360m_img.png, color: true, mask: true, opacity: 0.5, blend: hue_mix}
+# - {file: jw01611-o002_t004_nircam_clear-f480m_img.png, color: true, mask: true, opacity: 0.5, blend: hue_mix}
+- {file: jw01854-o018_t003_miri_f560w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}
+- {file: jw01854-o019_t013_miri_f560w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}
+- {file: jw01290-o016_t023_miri_f1500w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}
+- {file: jw01290-o017_t038_miri_f1500w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}
+- {file: jw01290-o018_t022_miri_f1500w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}
+- {file: jw01290-o019_t021_miri_f1500w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}
+- {file: jw01290-o022_t018_miri_f1500w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}

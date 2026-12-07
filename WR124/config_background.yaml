@@ -1,0 +1,10 @@
+name: background
+default_blend: custom_overlay
+layers:
+- {file: nircam.png, color: true, mask: false, opacity: 1.0, mask_blacks: false, blend: normal, map: background}
+- {file: jw02730-o001_t013_nircam_clear-f090w_img.png, color: true, mask: true, opacity: 0.4,  blend: custom_overlay}
+- {file: jw02730-o001_t013_nircam_clear-f150w_img.png, color: true, mask: true, opacity: 0.4,  blend: custom_overlay}
+- {file: jw02730-o001_t013_nircam_clear-f210m_img.png, color: true, mask: true, opacity: 0.4,  blend: custom_overlay}
+- {file: jw02730-o001_t013_nircam_clear-f335m_img.png, color: true, mask: true, opacity: 0.4,  blend: custom_overlay}
+- {file: jw02730-o001_t013_nircam_clear-f444w_img.png, color: true, mask: true, opacity: 0.4,  blend: custom_overlay}
+- {file: jw02730-o001_t013_nircam_f444w-f470n_img.png, color: true, mask: true, opacity: 0.4,  blend: custom_overlay}

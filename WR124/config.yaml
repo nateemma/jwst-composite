@@ -1,0 +1,10 @@
+name: WR124_full_01
+default_blend: custom_overlay
+layers:
+- {file: background.png, color: true, mask: false, opacity: 1.0, mask_blacks: false, blend: normal, map: background}
+- {file: jw02730-o002_t013_miri_f770w_img.png, color: true, mask: true, opacity: 0.3, blend: custom_overlay}
+- {file: jw02730-o003_t015_miri_f770w_img.png, color: true, mask: true, opacity: 0.3, blend: custom_overlay}
+- {file: jw02730-o004_t014_miri_f770w_img.png, color: true, mask: true, opacity: 0.3, blend: custom_overlay}
+- {file: jw02730-o002_t013_miri_f1130w_img.png, color: true, mask: true, opacity: 0.3, blend: custom_overlay}
+- {file: jw02730-o002_t013_miri_f1280w_img.png, color: true, mask: true, opacity: 0.3, blend: custom_overlay}
+- {file: jw02730-o002_t013_miri_f1800w_img.png, color: true, mask: true, opacity: 0.3, blend: custom_overlay}

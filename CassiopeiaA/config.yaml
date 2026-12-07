@@ -1,0 +1,56 @@
+name: CassiopeiaA_full_01
+default_blend: color_mix
+layers:
+- {file: background.png, color: false, mask: false, opacity: 1.0, mask_blacks: false, blend: normal}
+
+- {file: jw01947-o013_t001_nircam_f150w2-f162m_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}
+- {file: jw01947-o013_t001_nircam_clear-f356w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}
+- {file: jw01947-o013_t001_nircam_clear-f444w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}
+
+
+# - {file: nircam.png, color: false, mask: false, opacity: 0.4, blend: normal}
+
+# adding some different colours here
+- {file: jw01947-o001_t010_miri_f560w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o004_t002_miri_f560w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o005_t008_miri_f560w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o006_t009_miri_f560w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o015_t012_miri_f560w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o016_t013_miri_f560w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o017_t014_miri_f560w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o001_t010_miri_f770w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true, map: F200W}
+- {file: jw01947-o004_t002_miri_f770w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o005_t008_miri_f770w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o006_t009_miri_f770w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o015_t012_miri_f770w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o016_t013_miri_f770w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o017_t014_miri_f770w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o001_t010_miri_f1000w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true, map: F277W}
+- {file: jw01947-o015_t012_miri_f1000w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o016_t013_miri_f1000w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o017_t014_miri_f1000w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o001_t010_miri_f1130w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true, map: F444W}
+- {file: jw01947-o003_t011_miri_f1130w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o015_t012_miri_f1130w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o016_t013_miri_f1130w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o017_t014_miri_f1130w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o001_t010_miri_f1280w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true, map: F560W}
+- {file: jw01947-o015_t012_miri_f1280w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o016_t013_miri_f1280w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o017_t014_miri_f1280w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o003_t011_miri_f1500w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true, map: F770W}
+- {file: jw01947-o004_t002_miri_f1500w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o005_t008_miri_f1500w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o006_t009_miri_f1500w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o001_t010_miri_f1800w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true, map: F1000W}
+- {file: jw01947-o015_t012_miri_f1800w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o016_t013_miri_f1800w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o017_t014_miri_f1800w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o001_t010_miri_f2100w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o015_t012_miri_f2100w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o016_t013_miri_f2100w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o017_t014_miri_f2100w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o001_t010_miri_f2550w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true, map: afmhot}
+- {file: jw01947-o015_t012_miri_f2550w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o016_t013_miri_f2550w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}
+- {file: jw01947-o017_t014_miri_f2550w_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix, mask_blacks: true}

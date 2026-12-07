@@ -1,0 +1,14 @@
+name: background
+default_blend: hue_mix
+layers:
+
+- {file: jw02107-o007_t007_miri_f1130w_img.png, color: true, mask: false, opacity: 1.0, mask_blacks: false, blend: screen, map: background}
+- {file: nircam.png, color: true, mask: false, opacity: 1.0, mask_blacks: false, blend: screen, map: custom_cool}
+
+- {file: jw02107-c1007_t007_miri_f1000w_img.png, color: true, mask: false, opacity: 0.6, mask_blacks: false, blend: screen}
+- {file: jw02107-o007_t007_miri_f770w_img.png, color: true, mask: false, opacity: 0.6, mask_blacks: false, blend: screen}
+
+- {file: jw02107-o025_t007_nircam_clear-f200w_img.png, color: true, mask: true, opacity: 1.0, mask_blacks: false, blend: screen}
+- {file: jw02107-o025_t007_nircam_clear-f300m_img.png, color: true, mask: true, opacity: 1.0, mask_blacks: false, blend: screen}
+- {file: jw02107-o025_t007_nircam_clear-f335m_img.png, color: true, mask: true, opacity: 1.0, mask_blacks: false, blend: screen}
+- {file: jw02107-o025_t007_nircam_clear-f360m_img.png, color: true, mask: true, opacity: 1.0, mask_blacks: false, blend: screen}

@@ -1,0 +1,7 @@
+# test config for debugging overlay issues
+name: "NGC7320_test2"
+default_blend: "normal"
+layers:
+  - {file: "nircam.png", color: false, mask: false, opacity: 1.0, blend: "normal"}
+
+  - {file: "jw02732-o001_t001_nircam_clear-f090w_img.png", color: true, mask: true, opacity: 0.6, blend: "color_mix"}

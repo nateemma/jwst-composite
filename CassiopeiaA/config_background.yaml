@@ -1,0 +1,19 @@
+name: background
+default_blend: hue_mix
+layers:
+
+# add greyscale Miri background
+- {file: jw01947-o001_t010_miri_f2550w_img.png, color: true, mask: false, opacity: 0.5, mask_blacks: false, blend: normal, map: background}
+
+# add Nircam composite
+- {file: nircam.png, color: true, mask: false, opacity: 0.8, mask_blacks: false, blend: screen, map: background}
+
+# some of the Miri files are full image so add those
+# - {file: jw01947-o001_t010_miri_f2550w_img.png, color: true, mask: true, opacity: 0.3, mask_blacks: true, blend: custom_lighten}
+# - {file: jw01947-o001_t010_miri_f2100w_img.png, color: true, mask: true, opacity: 0.3, mask_blacks: true, blend: custom_lighten}
+# - {file: jw01947-o001_t010_miri_f1000w_img.png, color: true, mask: true, opacity: 0.3, mask_blacks: true, blend: custom_lighten}
+
+# Nircam files, masked
+- {file: jw01947-o013_t001_nircam_f150w2-f162m_img.png, color: true, mask: true, opacity: 0.5, blend: color}
+- {file: jw01947-o013_t001_nircam_clear-f356w_img.png, color: true, mask: true, opacity: 0.5, blend: color}
+- {file: jw01947-o013_t001_nircam_clear-f444w_img.png, color: true, mask: true, opacity: 0.5, blend: color}

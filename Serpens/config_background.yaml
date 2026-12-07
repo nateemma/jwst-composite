@@ -1,0 +1,8 @@
+name: background
+default_blend: hue_mix
+layers:
+- {file: nircam.png, color: false, mask: false, opacity: 1.0, blend: normal}
+- {file: jw01611-o002_t004_nircam_clear-f140m_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}
+- {file: jw01611-o002_t004_nircam_clear-f210m_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}
+- {file: jw01611-o002_t004_nircam_clear-f360m_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}
+- {file: jw01611-o002_t004_nircam_clear-f480m_img.png, color: true, mask: true, opacity: 0.4, blend: color_mix}

@@ -1,0 +1,12 @@
+name: Cartwheel_full_01
+default_blend: hue_mix
+layers:
+- {file: background.png, color: false, mask: false, opacity: 1.0, mask_blacks: false, blend: normal}
+- {file: jw02727-o007_t062_miri_f770w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}
+- {file: jw02727-o007_t062_miri_f1000w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}
+- {file: jw02727-o007_t062_miri_f1280w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}
+- {file: jw02754-o001_t001_miri_f1500w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}
+- {file: jw02727-o007_t062_miri_f1800w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}
+- {file: jw02754-o001_t001_miri_f2100w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}
+- {file: jw02754-o001_t001_miri_f2550w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}
+- {file: jw02754-o002_t002_miri_f2550w_img.png, color: true, mask: true, opacity: 0.3, blend: hue_mix}

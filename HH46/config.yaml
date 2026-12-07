@@ -1,0 +1,9 @@
+name: HH46_full_01
+default_blend: hue_mix
+layers:
+- {file: background.png, color: false, mask: false, opacity: 1.0, mask_blacks: false,
+  blend: normal}
+- {file: jw01706-o001_t001_miri_f560w-brightsky_img.png, color: true, mask: true,
+  opacity: 0.3, blend: color}
+- {file: jw01706-o002_t002_miri_f560w-brightsky_img.png, color: true, mask: true,
+  opacity: 0.3, blend: color}
