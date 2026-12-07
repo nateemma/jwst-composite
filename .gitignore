@@ -16,12 +16,20 @@ __pycache__/
 *.asdf
 *.npy
 
-# Inside target directories, keep only the layer configs
-/*/*
-!/*/config*.yaml
+*.jpeg
 
-# Spec Kit and Claude Code project files (not target data)
-!/.claude/**
-!/.specify/**
-!/specs/**
+# Pipeline intermediates and per-target scratch folders
+aligned/
+composites/
+/*/save/
 /.claude/settings.local.json
+
+# Python environment and tooling
+.venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Local baseline renders used for before/after comparison
+/baseline/

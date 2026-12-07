@@ -25,10 +25,10 @@ independently.
 
 **Purpose**: Package skeleton and environment
 
-- [ ] T001 Create `pyproject.toml` (setuptools, `src/` layout, Python ≥ 3.11, deps numpy/scipy/astropy/reproject/pyyaml/pillow, extras `dev` = pytest and `experiments` = matplotlib, console script `jwstcomp = jwstcomp.cli:main`, pytest `testpaths = ["tests"]`) per research.md R12
-- [ ] T002 Create package skeleton `src/jwstcomp/__init__.py` (version only) and `src/jwstcomp/__main__.py` (calls `cli.main()`), plus `tests/unit/`, `tests/integration/`, `tests/conftest.py`
-- [ ] T003 Add `.venv/` and `.pytest_cache/` to `.gitignore`; create the environment with `uv venv && uv pip install -e '.[dev]'`
-- [ ] T004 [P] Build a synthetic-target fixture in `tests/conftest.py`: writes two or three 64×64 `*_i2d.fits` files (NIRCam F200W, F444W and MIRI F1130W) with overlapping TAN WCS, `SCI` extension, `FILTER`/`INSTRUME` headers, a NaN hole inside one footprint, and matching `*_segm.fits` label maps with label IDs 1–40
+- [X] T001 Create `pyproject.toml` (setuptools, `src/` layout, Python ≥ 3.11, deps numpy/scipy/astropy/reproject/pyyaml/pillow, extras `dev` = pytest and `experiments` = matplotlib, console script `jwstcomp = jwstcomp.cli:main`, pytest `testpaths = ["tests"]`) per research.md R12
+- [X] T002 Create package skeleton `src/jwstcomp/__init__.py` (version only) and `src/jwstcomp/__main__.py` (calls `cli.main()`), plus `tests/unit/`, `tests/integration/`, `tests/conftest.py`
+- [X] T003 Add `.venv/` and `.pytest_cache/` to `.gitignore`; create the environment with `uv venv && uv pip install -e '.[dev]'`
+- [X] T004 [P] Build a synthetic-target fixture in `tests/conftest.py`: writes two or three 64×64 `*_i2d.fits` files (NIRCam F200W, F444W and MIRI F1130W) with overlapping TAN WCS, `SCI` extension, `FILTER`/`INSTRUME` headers, a NaN hole inside one footprint, and matching `*_segm.fits` label maps with label IDs 1–40
 
 ---
 
@@ -38,16 +38,16 @@ independently.
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T005 [P] Implement `Filter` and the single `FILTERS` table (values copied from the legacy `FilterUtils.py` `jwst_filters` table, F150W2 typo fixed) and `lookup()` with CLEAR-/BRIGHTSKY normalisation and unknown-filter fallback in `src/jwstcomp/filters.py` per data-model.md `Filter.name`, `Filter.instrument`, `Filter.wavelength_nm`, `Filter.colour` and research.md R9
-- [ ] T006 [P] Tests for filter lookup (all table names, `clear-f200w`, `F560W-BRIGHTSKY`, unknown → warning + grey, every colour valid) in `tests/unit/test_filters.py`
-- [ ] T007 [P] Implement `clip_scale(data, lo, hi)` mapping lo→0 and hi→1 with clipping, and `block_reduce(arr, n)` (NaN-aware mean) in `src/jwstcomp/stretch.py` per research.md R5 (FR-009)
-- [ ] T008 [P] Implement `binary_mask(labels)` (label > 0) and `feather(mask, pixels)` returning uint8 0–255 in `src/jwstcomp/masks.py` per research.md R3
-- [ ] T009 [P] Tests for `clip_scale`, `block_reduce`, `binary_mask`, `feather` (every label 1–40 gives the same mask value — SC-003) in `tests/unit/test_stretch.py` and `tests/unit/test_masks.py`
-- [ ] T010 Implement `Exposure`, `find_exposures(target)` (header first, file name fallback; pairs `_segm`; sorted by pivot wavelength) and `read_data()` in `src/jwstcomp/fitsio.py` per data-model.md `Exposure.path`, `Exposure.segm_path`, `Exposure.filter`, `Exposure.stem`
-- [ ] T011 Implement `AlignedLayer` with `write_layer()` / `read_layer(path, preview=None)` using lossless tile-compressed float32 `SCI` + uint8 `MASK`, header WCS/filter/clip/fingerprint/format version, and an `atomic_write` helper (tmp + rename) in `src/jwstcomp/layers.py` per data-model.md `AlignedLayer.data`, `AlignedLayer.mask`, `AlignedLayer.clip`, `AlignedLayer.fingerprint` and research.md R4, R6
-- [ ] T012 [P] Tests for layer round-trip (values bit-identical, NaN preserved, mask preserved, preview block-reduces) and atomic write (no final file on simulated failure) in `tests/unit/test_layers.py`
-- [ ] T013 Implement `MosaicGrid`, `compute_fingerprint()`, per-filter clip statistics, and `align_target(target, force=False)` (finest pixel scale, `find_optimal_celestial_wcs`, bilinear `reproject_interp` for data cast to float32, nearest-neighbour for `segm` then `binary_mask` + `feather`, inside-holes → 1, outside → NaN, skip when fingerprints match) in `src/jwstcomp/align.py` per data-model.md `MosaicGrid.wcs`, `MosaicGrid.shape`, `MosaicGrid.fingerprint` and research.md R5, R6, R10
-- [ ] T014 Integration test: align the synthetic target, check every layer shares one grid (FR-011), values in 0–1, hole filled with 1, masks binary, and a second call is a no-op in `tests/integration/test_synthetic_target.py`
+- [X] T005 [P] Implement `Filter` and the single `FILTERS` table (values copied from the legacy `FilterUtils.py` `jwst_filters` table, F150W2 typo fixed) and `lookup()` with CLEAR-/BRIGHTSKY normalisation and unknown-filter fallback in `src/jwstcomp/filters.py` per data-model.md `Filter.name`, `Filter.instrument`, `Filter.wavelength_nm`, `Filter.colour` and research.md R9
+- [X] T006 [P] Tests for filter lookup (all table names, `clear-f200w`, `F560W-BRIGHTSKY`, unknown → warning + grey, every colour valid) in `tests/unit/test_filters.py`
+- [X] T007 [P] Implement `clip_scale(data, lo, hi)` mapping lo→0 and hi→1 with clipping, and `block_reduce(arr, n)` (NaN-aware mean) in `src/jwstcomp/stretch.py` per research.md R5 (FR-009)
+- [X] T008 [P] Implement `binary_mask(labels)` (label > 0) and `feather(mask, pixels)` returning uint8 0–255 in `src/jwstcomp/masks.py` per research.md R3
+- [X] T009 [P] Tests for `clip_scale`, `block_reduce`, `binary_mask`, `feather` (every label 1–40 gives the same mask value — SC-003) in `tests/unit/test_stretch.py` and `tests/unit/test_masks.py`
+- [X] T010 Implement `Exposure`, `find_exposures(target)` (header first, file name fallback; pairs `_segm`; sorted by pivot wavelength) and `read_data()` in `src/jwstcomp/fitsio.py` per data-model.md `Exposure.path`, `Exposure.segm_path`, `Exposure.filter`, `Exposure.stem`
+- [X] T011 Implement `AlignedLayer` with `write_layer()` / `read_layer(path, preview=None)` using lossless tile-compressed float32 `SCI` + uint8 `MASK`, header WCS/filter/clip/fingerprint/format version, and an `atomic_write` helper (tmp + rename) in `src/jwstcomp/layers.py` per data-model.md `AlignedLayer.data`, `AlignedLayer.mask`, `AlignedLayer.clip`, `AlignedLayer.fingerprint` and research.md R4, R6
+- [X] T012 [P] Tests for layer round-trip (values bit-identical, NaN preserved, mask preserved, preview block-reduces) and atomic write (no final file on simulated failure) in `tests/unit/test_layers.py`
+- [X] T013 Implement `MosaicGrid`, `compute_fingerprint()`, per-filter clip statistics, and `align_target(target, force=False)` (finest pixel scale, `find_optimal_celestial_wcs`, bilinear `reproject_interp` for data cast to float32, nearest-neighbour for `segm` then `binary_mask` + `feather`, inside-holes → 1, outside → NaN, skip when fingerprints match) in `src/jwstcomp/align.py` per data-model.md `MosaicGrid.wcs`, `MosaicGrid.shape`, `MosaicGrid.fingerprint` and research.md R5, R6, R10
+- [X] T014 Integration test: align the synthetic target, check every layer shares one grid (FR-011), values in 0–1, hole filled with 1, masks binary, and a second call is a no-op in `tests/integration/test_synthetic_target.py`
 
 **Checkpoint**: Aligned float layers can be produced for any target
 
