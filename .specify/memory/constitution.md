@@ -1,23 +1,3 @@
-<!--
-Sync Impact Report
-==================
-Version change: (unratified template) → 1.0.0
-Modified principles: none (initial adoption)
-Added principles:
-  I.   Colour Fidelity
-  II.  Linear Float Data Path
-  III. Single Source of Filter Truth
-  IV.  Modular Library, Thin CLI
-  V.   Reproducible and Non-Destructive
-  VI.  Tested Image Maths
-Added sections: Technical Constraints; Development Workflow; Governance
-Removed sections: none
-Templates: plan-template.md "Constitution Check" reads this file at runtime; no template edits needed.
-Deferred TODOs: none
-Note: the current code (baseline commit 3e8f55d) predates this constitution and does not yet
-comply with Principles I–VI; bringing it into compliance is the purpose of upcoming features.
--->
-
 # JWST Composite Constitution
 
 ## Core Principles

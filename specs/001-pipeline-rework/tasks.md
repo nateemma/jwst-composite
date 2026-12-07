@@ -135,16 +135,16 @@ validation first, legacy configs accepted
 **Independent Test**: `pytest` passes; import test passes; README walkthrough matches behaviour
 
 - [X] T038 [P] [US4] Test that importing every `jwstcomp` module performs no file I/O, reads no `sys.argv` and starts no work (FR-022) in `tests/unit/test_imports.py`
-- [ ] T039 [US4] Move every top-level legacy `.py` (pipeline scripts, `*Utils.py`, `Test*.py`, `Try*.py`, `Plot*.py`, `View*.py`, `Check*.py`, PSD scripts, old composites) into `experiments/legacy/` with `git mv`; delete `genall.sh` and `process_subdirs.sh`; add `experiments/legacy/README.md` explaining how to run them
-- [ ] T040 [US4] Replace `run_pipeline.sh` with a wrapper that runs `jwstcomp run "$@"`
-- [ ] T041 [US4] Rewrite `README.md`: install, `jwstcomp run/check/filters`, steps and outputs, config format (from contracts/layer-config.md), colour model, legacy config mapping and visual changes, migration from old scripts, previews, tests (FR-025)
-- [ ] T042 [US4] Verify dependency hygiene: every import in `src/` is declared and every declared dependency is imported (FR-026); record in `specs/001-pipeline-rework/validation.md`
+- [X] T039 [US4] Move every top-level legacy `.py` (pipeline scripts, `*Utils.py`, `Test*.py`, `Try*.py`, `Plot*.py`, `View*.py`, `Check*.py`, PSD scripts, old composites) into `experiments/legacy/` with `git mv`; delete `genall.sh` and `process_subdirs.sh`; add `experiments/legacy/README.md` explaining how to run them
+- [X] T040 [US4] Replace `run_pipeline.sh` with a wrapper that runs `jwstcomp run "$@"`
+- [X] T041 [US4] Rewrite `README.md`: install, `jwstcomp run/check/filters`, steps and outputs, config format (from contracts/layer-config.md), colour model, legacy config mapping and visual changes, migration from old scripts, previews, tests (FR-025)
+- [X] T042 [US4] Verify dependency hygiene: every import in `src/` is declared and every declared dependency is imported (FR-026); record in `specs/001-pipeline-rework/validation.md`
 
 ---
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T043 [P] Remove the Sync Impact Report comment from `.specify/memory/constitution.md` (per Spec Kit guidance) before the final commit
+- [X] T043 [P] Remove the Sync Impact Report comment from `.specify/memory/constitution.md` (per Spec Kit guidance) before the final commit
 - [ ] T044 Run the full quickstart.md validation; confirm `pytest` runs in under 1 minute (SC-008)
 - [ ] T045 Re-render remaining targets with existing aligned data only if time and disk allow (`jwstcomp run --all --steps configs,compose` reports `skipped (run align first)` for others); note results in `specs/001-pipeline-rework/validation.md`
 

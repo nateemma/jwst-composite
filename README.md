@@ -1,234 +1,213 @@
 # JWST Composite Image Pipeline
 
-Scripts that turn calibrated JWST imaging data (NIRCam and MIRI) into colour
-composite images. Each filter is reprojected onto a common sky grid, coloured
-by its wavelength, and layered into a final picture.
+`jwstcomp` turns calibrated JWST imaging (NIRCam and MIRI) into colour composite images.
+It puts every filter on one shared sky grid and colours each filter by its wavelength.
+Then it layers the filters into a final picture, following a config file you can edit.
 
-Each target lives in its own directory (`NGC628/`, `M16/`, `CassiopeiaA/`, …).
-That directory holds the downloaded FITS files and, once the pipeline has run,
-all of the intermediate and final PNGs.
-
----
-
-## Set up
-
-```sh
-pip install astropy reproject numpy scipy scikit-image matplotlib pillow \
-            opencv-python pyyaml blend_modes psd-tools xgboost
-```
-
-Notes:
-
-- `xgboost` is not actually used. `CreateAlignedImages.py` imports it anyway,
-  so the script fails without it. Delete the import to drop the dependency.
-- `psd-tools` is only needed because `ImageUtils.py` imports it at module
-  level (for the PSD export helpers).
-- You only need the `jwst` calibration package and a CRDS cache if you want to
-  re-run the STScI calibration pipeline yourself. The scripts here start from
-  the Level-3 products that are already calibrated:
-
-  ```sh
-  export CRDS_PATH=$HOME/crds_cache
-  export CRDS_SERVER_URL=https://jwst-crds.stsci.edu
-  ```
-
-## Getting data
-
-Download Level-3 imaging products for your target from
-[MAST](https://mast.stsci.edu/) into a new directory named after the target.
-For each filter the pipeline expects these files:
-
-| File                         | What it is                                     | Used for                               |
-|------------------------------|------------------------------------------------|----------------------------------------|
-| `jw…_<instr>_<filter>_i2d.fits`  | Resampled, calibrated science image (`SCI` extension + WCS) | The image data                         |
-| `jw…_<instr>_<filter>_segm.fits` | Source segmentation map                         | Masks that pick out sources/structure  |
-| `jw…_<instr>_<filter>_cat.ecsv`  | Source catalogue                               | Not used                               |
-
-The filter name (for example `f444w` or `clear-f200w`) is parsed from the
-file name, so keep the original MAST names. The instrument (`nircam` / `miri`)
-is also taken from the file name.
+Each target lives in its own directory (`NGC628/`, `M16/`, …). That directory holds the
+downloaded FITS files, the intermediates the pipeline writes, your layer configs and the
+output images.
 
 ---
 
-## Running the pipeline
+## Install
+
+Python 3.11 or newer. From the repository root:
 
 ```sh
-./run_pipeline.sh NGC628
+uv venv && source .venv/bin/activate      # or: python -m venv .venv
+uv pip install -e '.[dev]'                # or: pip install -e '.[dev]'
 ```
 
-Run it from the repository root and pass the target directory. It runs six
-steps in order. Each step reads the previous step's output from the target
-directory:
+This installs the `jwstcomp` command. Its dependencies are numpy, scipy, astropy,
+reproject, pyyaml and pillow.
+
+## Get data
+
+Download Level-3 imaging products for your target from [MAST](https://mast.stsci.edu/)
+into a directory named after the target. Keep the original MAST file names.
+
+| File | What it is | Needed? |
+|------|------------|---------|
+| `jw…_<instrument>_<filter>_i2d.fits` | Calibrated, resampled science image | Yes |
+| `jw…_<instrument>_<filter>_segm.fits` | Source segmentation map | Only for `mask: true` layers |
+| `jw…_cat.ecsv` | Source catalogue | Not used |
+
+The filter and instrument are read from each file's FITS header, with the file name as a
+fallback. This handles NIRCam pupil-wheel filters correctly: `f150w2-f162m` is F162M and
+`f444w-f470n` is F470N.
+
+NIRCam usually covers the whole field of view. MIRI usually covers smaller areas, adding
+detail in dense regions. The default configs use this: a NIRCam composite forms the
+background, and masked MIRI detail goes on top.
+
+---
+
+## Run
+
+```sh
+jwstcomp run NGC628                     # all steps for one target
+jwstcomp run --all                      # every target directory under the current one
+jwstcomp run NGC628 --steps compose     # only re-render (after editing a config)
+jwstcomp run NGC628 --preview 8         # fast low-resolution preview → *_preview.png
+jwstcomp run NGC628 --config config.yaml  # one config (plus the composites it uses)
+jwstcomp check --all                    # validate configs, show what is out of date
+jwstcomp filters                        # print the filter table
+```
+
+`./run_pipeline.sh NGC628` still works; it calls `jwstcomp run`.
+
+Options for `run`:
+
+| Option | Meaning |
+|--------|---------|
+| `--steps align,configs,compose` | Run only these steps. The default is all three. |
+| `--config NAME` | Compose only this config (file name or output name), plus anything it depends on. Repeatable. |
+| `--force` | Redo steps even if up to date. With `configs`, also overwrite generated configs. |
+| `--preview N` | Compose from layers shrunk by a factor N, for fast iteration. Writes `<name>_preview.png`. |
+| `-v` / `-q` | More or less output. |
+
+Every config for every target is checked **before** any slow work starts. If there is a
+mistake (an unknown blend mode, a typo in a key, a missing file), the run stops within
+seconds and nothing is written. The error names the file, the layer, the bad value and the
+valid choices.
+
+Steps skip themselves when their outputs are up to date. Re-running an unchanged target
+does nothing. After you edit a config, only that composite and any composites that use it
+are re-rendered; alignment is never repeated.
+
+### What the steps do
 
 ```
  *_i2d.fits, *_segm.fits
         │
-        ▼  1. CreateAlignedImages.py
- *_img.png, *_segm.png              (greyscale, all on one shared sky grid)
+        ├──▶ configs   write any missing config*.yaml (never overwrites yours)
         │
-        ▼  2. CreateConfigFiles.py
- config_background.yaml, config.yaml
+        ├──▶ align     → aligned/<stem>.fits       (slow, once per target)
         │
-        ▼  3. CreateNircamComposite.py
- nircam.png                         (coloured average of all NIRCam filters)
-        │
-        ▼  4. CreateFullComposite.py
- composite.png                      (masked average of all filters; standalone output)
-        │
-        ▼  5. CreateLayeredImage.py --config=config_background.yaml
- background.png                     (nircam.png + masked NIRCam highlights)
-        │
-        ▼  6. CreateLayeredImage.py            (uses config.yaml)
- <TARGET>_full_01.png               (background.png + coloured MIRI layers) ← final image
+        └──▶ compose   → <name>.png for every config
+                         → composites/<name>.fits    (when another config uses it)
 ```
 
-### 1. Align: `CreateAlignedImages.py <dir>`
+1. **configs** writes default configs that don't exist yet: `config_nircam.yaml`,
+   `config_composite.yaml`, `config_background.yaml` and `config.yaml`. Files you already
+   have are left alone.
+2. **align** finds one sky grid that covers every exposure, at the finest pixel scale among
+   them. It then reprojects each exposure onto that grid. Each filter is scaled linearly so
+   its 0.5th–99.5th percentile range maps to 0–1. Small enclosed NaN holes (saturated star
+   cores) become white. Segmentation maps become simple yes/no masks with softened edges.
+   Output: one losslessly compressed float32 FITS file per exposure in `aligned/`, carrying
+   the mosaic WCS. You can open these in DS9.
+3. **compose** renders every config in dependency order. For example, `nircam` comes
+   before `background`, which comes before the final image. PNGs are written with north up
+   and east left.
 
-Reads every `*.fits` file in the directory:
+---
 
-1. Collects per-filter statistics (0.5 and 99.5 percentiles) from the `i2d`
-   images.
-2. Finds the smallest pixel scale across all images and builds one mosaic WCS
-   that covers every image (`reproject.find_optimal_celestial_wcs`).
-3. Clips and normalises each image, then reprojects it onto the mosaic grid
-   (`reproject_interp`). **This is the slow step.**
-4. Fills NaN regions. The outer region becomes black. Holes inside the image
-   (usually saturated star cores) become white.
-5. Applies an asinh stretch and writes an 8-bit RGBA greyscale PNG. `_i2d` in
-   the name becomes `_img`, and segmentation maps keep `_segm`.
+## How colour works
 
-All of the output PNGs have the same pixel dimensions and line up pixel for
-pixel. Every later step depends on this.
+- Each filter has one display colour in the filter table (`jwstcomp filters`, defined in
+  `src/jwstcomp/filters.py`). NIRCam runs from blue through cyan, green and yellow to
+  orange. MIRI runs from violet through blue, cyan, green and yellow to orange-red.
+- A filter's layer is `brightness × filter colour`. Faint emission is dim, but it keeps the
+  filter's hue and saturation. It never shifts toward brown.
+- Layers are combined before any stretching, using the blend mode for each layer.
+- At the end, **one** asinh stretch brightens faint detail. It multiplies the three colour
+  channels of each pixel by the same factor, so colours are kept exactly.
 
-### 2. Generate configs: `CreateConfigFiles.py <dir>`
-
-Writes two starting layer configs (see [Layer configs](#layer-configs)):
-
-- `config_background.yaml`: `nircam.png` as the base, plus each NIRCam
-  `_img.png` coloured, masked, at opacity 0.4 with `custom_normal` blending.
-- `config.yaml`: `background.png` as the base, plus each MIRI `_img.png`
-  coloured, masked, at opacity 0.3 with `color` blending.
-
-**Caution:** this step overwrites any configs you have already edited. If you
-have tuned a target by hand, comment this line out of `run_pipeline.sh` or
-copy your config somewhere safe first.
-
-### 3. NIRCam composite: `CreateNircamComposite.py <dir>`
-
-Loads every `*nircam*_img.png` and colours each one with its filter's colour
-map (see [How colour is assigned](#how-colour-is-assigned)). It then adds them
-together weighted by alpha, normalises the result, and saves `nircam.png`. This
-image is the base of the background.
-
-### 4. Full composite: `CreateFullComposite.py <dir>`
-
-For every NIRCam and MIRI `_img.png`, this step:
-
-1. Colours the image by filter.
-2. Masks it with the matching `_segm.png`.
-3. Overlays it on `nircam.png`.
-4. Accumulates the result.
-
-The average is stretched and saved as `composite.png`. No later step reads
-this file. It is an alternative view of the data.
-
-### 5 & 6. Layered images: `CreateLayeredImage.py [--config=FILE] <dir>`
-
-This is a general layer compositor driven by a YAML config. The first layer is
-placed on black. Each later layer is blended on top with its own blend mode and
-opacity, and the result is renormalised after every layer. The output is
-written to `<dir>/<name>.png`, where `name` comes from the config.
-
-`run_pipeline.sh` calls it twice: once with `config_background.yaml` to make
-`background.png`, then with `config.yaml` to make the final image.
+Stretch settings can be changed per config (see below). Smaller `soft` values give a
+stronger stretch and brighter faint detail.
 
 ---
 
 ## Layer configs
 
 ```yaml
-name: NGC628_full_01          # output file name (without .png)
-default_blend: hue_mix        # used for any layer that doesn't set `blend`
+name: NGC628_full_01          # output: NGC628/NGC628_full_01.png
+default_blend: screen         # used by layers without `blend` (default: add)
+stretch:                      # optional
+  soft: 0.05                  # asinh softening; smaller = brighter faint detail
+  white_percentile: 99.8      # brightness percentile mapped to white
 layers:
-- file: background.png        # path relative to the target directory
-  color: false                # colourise the greyscale image?
-  mask: false                 # multiply by the matching _segm.png?
-  opacity: 1.0
-  mask_blacks: false          # skip blending where either layer is near black
+- file: background.png        # another config's output (here: name "background")
   blend: normal
-- file: jw02107-o039_t018_miri_f1130w_img.png
-  color: true
-  mask: true
-  opacity: 0.3
-  blend: color
-  # map: F1130W               # optional: override the colour map
+- file: jw02107-o039_t018_miri_f1130w_img.png   # an exposure
+  mask: true                  # only where the segmentation map has sources
+  opacity: 0.5
+  # colour: F444W             # optional: another filter's colour, [r, g, b], or "background"
+  # gate: true                # only blend where both base and layer are reasonably bright
 ```
 
-| Key           | Default          | Meaning |
-|---------------|------------------|---------|
-| `file`        | (required)       | Image to load, relative to the target directory. |
-| `color`       | `false`          | Apply a colour map. The filter colour map is used unless `map` is set. |
-| `map`         | (none)           | Colour map to use instead: a filter name (`F444W`), any matplotlib colour map name, or `background`, `custom_hot`, `custom_cool`. |
-| `mask`        | `false`          | Multiply the layer by its segmentation mask (`_img` → `_segm`), so only detected sources and structure come through. |
-| `opacity`     | `1.0`            | Opacity of the layer, from 0 to 1. |
-| `mask_blacks` | `true`           | Only blend where both the base and the layer are brighter than a threshold. This stops dark areas from tinting the base. |
-| `blend`       | `default_blend`  | Blend mode (see below). |
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `file` | required | An exposure (`<stem>`, `<stem>_img.png` or `<stem>_i2d.fits`), or another config's output (`<name>` or `<name>.png`). |
+| `color` | `true` for exposures | Colour the layer. If `false`, the exposure is used in white. |
+| `colour` | filter colour | Override the colour: a filter name, `[r, g, b]` (each 0–1), `background` or `custom_cool`. For another config's output, this recolours it by its brightness. |
+| `mask` | `false` | Multiply by the segmentation mask. |
+| `opacity` | `1.0` | 0–1. |
+| `blend` | `default_blend` | One of the modes below. |
+| `gate` | `false` | Blend only where both the base and the layer are brighter than `gate_threshold` (default 0.13). |
 
-**Blend modes** (implemented in `LayerUtils.blend_images`):
+**Blend modes:**
+- `add` sums light. This is the default for building composites.
+- `screen` adds colour without ever darkening. Use it for overlays.
+- `normal` covers the base.
+- `lighten`, `darken`, `multiply`, `overlay`, `soft_light` and `subtract` work as in image
+  editors.
 
-- Standard: `normal`, `multiply`, `screen`, `overlay`, `darken`, `lighten`,
-  `soft_light`, `add`, `subtract`, `divide`.
-- Thresholded variants that leave dark pixels alone: `custom_normal`,
-  `custom_overlay`, `custom_soft`, `custom_lighten`, `custom_screen`,
-  `dark_normal`, `dark_multiply`, `dark_overlay`, `dark_soft`.
-- HSV component modes: `hue`, `saturation`, `luminosity`, `color` (hue and
-  saturation from the layer, brightness = max of both), `hue_mix` and
-  `color_mix` (average the hue/saturation of base and layer), and `color_ave`.
+### Old configs
 
-To experiment, copy `config.yaml` to something like `config_test.yaml`, change
-the `name`, and run:
+Configs written for the old scripts keep working without edits. `jwstcomp check` lists
+what was translated:
 
-```sh
-python3 CreateLayeredImage.py --config=config_test.yaml NGC7320
-```
+| Old | Now |
+|-----|-----|
+| `color`, `color_mix`, `color_ave`, `hue`, `hue_mix`, `saturation` | `screen` |
+| `custom_normal`, `custom_overlay`, `custom_soft`, `custom_lighten`, `custom_screen`, `dark_*` | the matching mode with `gate: true` |
+| `luminosity` | `normal` |
+| `mask_blacks` | `gate` |
+| `map` | `colour` (matplotlib colour map names such as `afmhot` fall back to the filter colour) |
+| `nircam.png`, `background.png`, `composite.png` | the outputs of the configs with those names |
 
-## How colour is assigned
-
-`FilterUtils.py` holds a table (`jwst_filters`) with the wavelength range and
-a display colour for each JWST filter. Short wavelengths are blue/violet and
-long wavelengths are orange/red. `FilterUtils.get_cmap_by_name(filter)` turns
-a filter into a colour map that runs from black through the filter colour to a
-bright highlight:
-
-- Filters in the `nircam_filters` list use `get_nircam_colormap()`, which
-  ramps to the colour from the table.
-- **Every other filter**, including all MIRI filters and any NIRCam filter
-  missing from that list (e.g. F300M, F335M, F360M, F470N, F480M), uses
-  `get_miri_colormap()`. That function ignores the table. It takes its colour
-  from matplotlib's `afmhot` map, based on the filter's wavelength position.
+The old hue-mixing modes are the ones that produced muddy brown and grey, so configs that
+use them now look different, and more colourful. Old renders were also rotated 180°
+relative to the standard north-up orientation used now.
 
 ---
 
-## Batch processing
+## Moving from the old scripts
 
-- `process_subdirs.sh -a|-n|-c|-b|-f`: runs the chosen steps (align, nircam,
-  composite, background, full) on every subdirectory whose name does not start
-  with `_`. Note that the steps always run in the order n, c, b, f, a, whatever
-  order you give the flags in. If you need alignment first, run `-a` on its own
-  before the other steps.
-- `genall.sh`: older batch script with a hard-coded list of targets. It does
-  not generate configs.
+| Old | New |
+|-----|-----|
+| `run_pipeline.sh <dir>` | `jwstcomp run <dir>` (the script still works) |
+| `CreateAlignedImages.py` | `jwstcomp run <dir> --steps align` |
+| `CreateConfigFiles.py` | `jwstcomp run <dir> --steps configs` (no longer overwrites) |
+| `CreateNircamComposite.py`, `CreateFullComposite.py` | the generated `config_nircam.yaml` and `config_composite.yaml` |
+| `CreateLayeredImage.py --config=X <dir>` | `jwstcomp run <dir> --steps compose --config X` |
+| `process_subdirs.sh`, `genall.sh` | `jwstcomp run --all [--steps …]` |
 
-## Other files
+The old `*_img.png` / `*_segm.png` intermediates are no longer used. The first `align` run
+creates the new `aligned/` files. Old files are left in place; delete them when you no
+longer need them. The old scripts themselves are kept, unchanged, in
+`experiments/legacy/`.
 
-| File | Purpose |
-|------|---------|
-| `FitsUtils.py` | FITS reading, filename/filter parsing, image loading, segmentation masks, NIRCam composite. |
-| `ImageUtils.py` | Assorted array helpers: normalisation, stretches, masking, saving, an older blend implementation, PSD export. |
-| `LayerUtils.py` | The blend modes used by `CreateLayeredImage.py`. |
-| `FilterUtils.py` | Filter table and colour maps. |
-| `CheckRanges.py` | Prints the dynamic range of each `i2d` file. Useful when tuning stretches. |
-| `ViewI2d.py`, `TryColorMaps.py`, `PlotColormaps.py` | Quick visual checks of a file or of the colour maps. |
-| `CreatePSD.py`, `CreatePSD2.py` | Combine per-filter PNGs into a layered Photoshop file for manual editing. |
-| `BlendLayers.py`, `CreateMaskedNircam.py`, `CombineFilters.py`, `NIRCamComposite.py`, `ProcessNIRCamImages.py` | Earlier experiments that the current pipeline does not use. |
-| `Test*.py` | Ad hoc experiment scripts, not automated tests. |
+---
+
+## Development
+
+```sh
+pytest                   # unit tests + a small synthetic end-to-end target (seconds)
+python tools/colour_report.py BEFORE.png AFTER.png --side-by-side cmp.png
+```
+
+The colour report measures how much of an image is muddy "brown" (dim warm tones), and
+writes a downscaled before/after comparison.
+
+| Path | Contents |
+|------|----------|
+| `src/jwstcomp/` | The library and CLI: `filters`, `fitsio`, `stretch`, `colour`, `masks`, `blend`, `layers`, `align`, `config`, `compose`, `pipeline`, `cli`. |
+| `tests/` | `unit/` for the image maths; `integration/` for whole-pipeline runs on synthetic data and for loading every real config. |
+| `tools/` | Developer utilities. |
+| `experiments/legacy/` | The previous scripts, for comparison. |
+| `specs/` | Spec Kit design documents (spec, plan, research, tasks). |
+| `.specify/memory/constitution.md` | Project principles. |
