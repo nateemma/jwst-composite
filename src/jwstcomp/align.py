@@ -117,22 +117,57 @@ def fill_holes(data: np.ndarray, value: float) -> np.ndarray:
     return data
 
 
+def _bbox(shape: tuple[int, int], wcs: WCS, grid: MosaicGrid) -> tuple[slice, slice]:
+    """Mosaic pixel box covering an input image (edges sampled, small margin)."""
+    ny, nx = shape
+    t = np.linspace(0, 1, 64)
+    xs = np.concatenate([t * (nx - 1), np.full(64, nx - 1), t * (nx - 1), np.zeros(64)])
+    ys = np.concatenate([np.zeros(64), t * (ny - 1), np.full(64, ny - 1), t * (ny - 1)])
+    mx, my = grid.wcs.world_to_pixel(wcs.pixel_to_world(xs, ys))
+    gy, gx = grid.shape
+    x0 = int(np.clip(np.floor(np.nanmin(mx)) - 2, 0, gx))
+    x1 = int(np.clip(np.ceil(np.nanmax(mx)) + 3, 0, gx))
+    y0 = int(np.clip(np.floor(np.nanmin(my)) - 2, 0, gy))
+    y1 = int(np.clip(np.ceil(np.nanmax(my)) + 3, 0, gy))
+    return slice(y0, y1), slice(x0, x1)
+
+
+def _reproject_into(data, wcs, grid: MosaicGrid, box, order: str):
+    """Reproject only into ``box`` of the mosaic; returns (values, footprint) for the box."""
+    sub_wcs = grid.wcs.slice(box)
+    shape = (box[0].stop - box[0].start, box[1].stop - box[1].start)
+    return reproject_interp((data, wcs), sub_wcs, shape_out=shape, order=order)
+
+
 def align_exposure(e: Exposure, grid: MosaicGrid, clip: tuple[float, float]) -> AlignedLayer:
     data, wcs = fitsio.read_data(e.path)
     fill_holes(data, clip[1])  # saturated cores → brightest value → 1 after scaling
-    reproj, footprint = reproject_interp((data, wcs), grid.wcs, shape_out=grid.shape)
+    box = _bbox(data.shape, wcs, grid)
+    values, footprint = _reproject_into(data, wcs, grid, box, "bilinear")
     del data
-    reproj = clip_scale(reproj.astype(np.float32), *clip)
-    reproj[footprint <= 0] = np.nan
+    values = clip_scale(values.astype(np.float32), *clip)
+    values[footprint <= 0] = np.nan
+    full = np.full(grid.shape, np.nan, dtype=np.float32)
+    full[box] = values
+    del values, footprint
 
     mask = None
     if e.segm_path is not None:
         labels, lwcs = fitsio.read_data(e.segm_path)
-        rl, rfp = reproject_interp(
-            (labels, lwcs), grid.wcs, shape_out=grid.shape, order="nearest-neighbor"
-        )
-        mask = masks.feather(masks.binary_mask(np.where(rfp > 0, rl, 0)), FEATHER_PIXELS)
-    return AlignedLayer(e.stem, e.filter, reproj, mask, grid.wcs, clip, grid.fingerprint)
+        lbox = _bbox(labels.shape, lwcs, grid)
+        rl, rfp = _reproject_into(labels, lwcs, grid, lbox, "nearest-neighbor")
+        del labels
+        # feather inside a padded box only; the rest of the mosaic is empty
+        pad = int(4 * FEATHER_PIXELS) + 1
+        gy, gx = grid.shape
+        py = slice(max(lbox[0].start - pad, 0), min(lbox[0].stop + pad, gy))
+        px = slice(max(lbox[1].start - pad, 0), min(lbox[1].stop + pad, gx))
+        local = np.zeros((py.stop - py.start, px.stop - px.start), dtype=bool)
+        iy, ix = lbox[0].start - py.start, lbox[1].start - px.start
+        local[iy : iy + rl.shape[0], ix : ix + rl.shape[1]] = masks.binary_mask(np.where(rfp > 0, rl, 0))
+        mask = np.zeros(grid.shape, dtype=np.uint8)
+        mask[py, px] = masks.feather(local, FEATHER_PIXELS)
+    return AlignedLayer(e.stem, e.filter, full, mask, grid.wcs, clip, grid.fingerprint)
 
 
 def align_target(target: Path, force: bool = False) -> str:

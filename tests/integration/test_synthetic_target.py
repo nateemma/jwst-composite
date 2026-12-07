@@ -53,3 +53,96 @@ def test_second_align_is_noop(synthetic_target):
     mtime = path.stat().st_mtime_ns
     assert align.align_target(synthetic_target) == "up-to-date"
     assert path.stat().st_mtime_ns == mtime
+
+
+# ---- User Story 1: colour fidelity -------------------------------------------------
+
+from pathlib import Path  # noqa: E402
+
+import yaml  # noqa: E402
+from PIL import Image  # noqa: E402
+
+from jwstcomp import compose, config  # noqa: E402
+from jwstcomp.colour import hue_deg, hue_distance  # noqa: E402
+from jwstcomp.filters import FILTERS  # noqa: E402
+
+
+def write_config(target: Path, fname: str, data: dict) -> None:
+    (target / fname).write_text(yaml.safe_dump(data, sort_keys=False))
+
+
+def render_one(target: Path, fname: str):
+    cfgs = {c.path.name: c for c in config.load_target_configs(target)}
+    out = compose.render(cfgs[fname], target)
+    return np.flipud(np.asarray(Image.open(out.png), dtype=np.float32) / 255.0)  # back to FITS rows
+
+
+def test_all_layers_keep_filter_hue_where_alone(synthetic_target):
+    align.align_target(synthetic_target)
+    exps = fitsio.find_exposures(synthetic_target)
+    write_config(synthetic_target, "config_all.yaml",
+                 {"name": "all", "layers": [{"file": f"{e.stem}_img.png"} for e in exps]})
+    render_one(synthetic_target, "config_all.yaml")
+    image, _, _ = layers.read_composite(layers.composite_path(synthetic_target, "all"))
+    aligned = _aligned(synthetic_target)
+    fps = {a.filter.name: np.isfinite(a.data) for a in aligned.values()}
+    visible = image.max(axis=2) > 1e-4
+    checked = 0
+    for name, fp in fps.items():
+        alone = fp & visible
+        for other, ofp in fps.items():
+            if other != name:
+                alone &= ~ofp
+        if alone.sum() < 5:
+            continue
+        err = hue_distance(hue_deg(image[alone]), hue_deg(np.array(FILTERS[name].colour)))
+        assert err.max() < 0.5, name  # exact in linear space
+        checked += 1
+    assert checked >= 2
+
+
+def test_single_masked_layer_uses_table_colour(synthetic_target):
+    align.align_target(synthetic_target)
+    miri = [e for e in fitsio.find_exposures(synthetic_target) if e.instrument == "MIRI"][0]
+    write_config(synthetic_target, "config_miri.yaml",
+                 {"name": "miri", "layers": [{"file": f"{miri.stem}_img.png", "mask": True}]})
+    image = render_one(synthetic_target, "config_miri.yaml")
+    visible = image.max(axis=2) >= 0.1
+    assert visible.sum() > 20
+    err = hue_distance(hue_deg(image[visible]), hue_deg(np.array(FILTERS["F1130W"].colour)))
+    assert err.max() < 5.0
+
+
+# ---- User Story 2: composites as full-precision sources -----------------------------
+
+
+def test_chain_from_linear_composites_matches_direct_render(synthetic_target):
+    """nircam → background → full renders from linear composites, matching a direct render."""
+    align.align_target(synthetic_target)
+    exps = fitsio.find_exposures(synthetic_target)
+    nircam = [e for e in exps if e.instrument == "NIRCAM"]
+    miri = [e for e in exps if e.instrument == "MIRI"]
+    write_config(synthetic_target, "config_nircam.yaml",
+                 {"name": "nircam", "layers": [{"file": e.stem} for e in nircam]})
+    write_config(synthetic_target, "config.yaml",
+                 {"name": "full", "layers": [{"file": "nircam.png", "blend": "normal"}]
+                  + [{"file": e.stem, "blend": "add"} for e in miri]})
+    write_config(synthetic_target, "config_direct.yaml",
+                 {"name": "direct", "layers": [{"file": e.stem} for e in nircam]})
+    cfgs = config.order_configs(config.load_target_configs(synthetic_target))
+    assert [c.name for c in cfgs].index("nircam") < [c.name for c in cfgs].index("full")
+    by_name = {c.name: c for c in cfgs}
+    compose.render(by_name["nircam"], synthetic_target)
+    compose.render(by_name["direct"], synthetic_target)
+    compose.render(by_name["full"], synthetic_target)
+
+    nir, _, _ = layers.read_composite(layers.composite_path(synthetic_target, "nircam"))
+    direct, _, _ = layers.read_composite(layers.composite_path(synthetic_target, "direct"))
+    np.testing.assert_allclose(nir, direct, rtol=1e-6)  # stored composite == recomputed
+
+    full, fp, _ = layers.read_composite(layers.composite_path(synthetic_target, "full"))
+    miri_fp = np.isfinite(_aligned(synthetic_target)[miri[0].stem].data)
+    outside = fp & ~miri_fp
+    # where MIRI adds nothing, the full image is the NIRCam composite (up to one global scale)
+    ratio = full[outside].sum() / nir[outside].sum()
+    np.testing.assert_allclose(full[outside], nir[outside] * ratio, rtol=1e-4, atol=1e-6)

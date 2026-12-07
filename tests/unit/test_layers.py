@@ -55,7 +55,8 @@ def test_composite_round_trip(tmp_path):
     fp = np.ones((8, 10), dtype=bool)
     fp[0] = False
     write_composite(tmp_path / "c.fits", rgb, fp, _wcs())
-    rgb2, fp2 = read_composite(tmp_path / "c.fits")
+    rgb2, fp2, wcs2 = read_composite(tmp_path / "c.fits")
+    assert wcs2 is not None and wcs2.wcs.ctype[0] == "RA---TAN"
     np.testing.assert_array_equal(rgb2, rgb)
     np.testing.assert_array_equal(fp2, fp)
 

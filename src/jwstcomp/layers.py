@@ -130,9 +130,11 @@ def write_composite(path: Path, rgb: np.ndarray, footprint: np.ndarray, wcs: WCS
         fits.HDUList(hdus).writeto(tmp)
 
 
-def read_composite(path: Path) -> tuple[np.ndarray, np.ndarray]:
-    """Return (rgb (ny, nx, 3) float32, footprint bool)."""
+def read_composite(path: Path) -> tuple[np.ndarray, np.ndarray, WCS | None]:
+    """Return (rgb (ny, nx, 3) float32, footprint bool, celestial WCS or None)."""
     with fits.open(path, memmap=False) as hdul:
         rgb = np.moveaxis(np.asarray(hdul["RGB"].data, dtype=np.float32), 0, 2)
         footprint = np.asarray(hdul["FOOTPRNT"].data).astype(bool)
-    return np.ascontiguousarray(rgb), footprint
+        header = hdul["FOOTPRNT"].header
+        wcs = WCS(header).celestial if "CTYPE1" in header else None
+    return np.ascontiguousarray(rgb), footprint, wcs

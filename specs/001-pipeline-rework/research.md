@@ -197,7 +197,12 @@ one-line wrapper around `jwstcomp run`.
 
 ## R14. Measuring "brown" (SC-002)
 
-**Decision**: A pixel is brown when, in HSV of the 8-bit output, hue is 15°–45°, saturation is
-0.25–0.85 and value is 0.10–0.55 (dim, moderately saturated orange). `tools/colour_report.py`
+**Decision**: A pixel is brown when, in HSV of the 8-bit output, hue is 345°–50°, saturation is
+0.20–0.90 and value is 0.05–0.50 (dim warm tones: maroon, rust, brown).
+
+*Revised during implementation (T023), before any new render was measured*: the first definition
+(hue 15°–45°, i.e. orange only) found almost no brown in the baseline renders, because the muddy
+tones there are mostly maroon and mauve-brown (e.g. M16's pillars). The range was widened to
+include dim reds. `tools/colour_report.py`
 reports the brown fraction of an image and of a before/after pair. Baseline:
 `NGC628/NGC628_full_01.png` from the old pipeline.
