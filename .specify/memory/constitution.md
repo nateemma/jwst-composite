@@ -4,9 +4,18 @@
 
 ### I. Colour Fidelity
 
-The colour of each filter in the final image MUST come from its entry in the filter table and
-MUST survive composition without hue drift.
+The colour of each filter in the final image MUST be a deterministic function of the filter and
+of the set of filters present in the target, MUST preserve wavelength order, and MUST survive
+composition without hue drift.
 
+- Default palette (wavelength rank): the filters present in a target are ordered by pivot
+  wavelength and spread evenly over hue from blue (shortest) to red (longest) at a fixed
+  saturation. A filter not present in the target is placed by log-wavelength interpolation
+  between its neighbours; a target with a single filter is shown in white.
+- The filter table's hand-made colours remain available as an explicit per-config choice
+  (`palette: table`); no other source of filter colours is permitted.
+- Wavelength order MUST be preserved: a shorter-wavelength filter is never assigned a redder hue
+  than a longer-wavelength filter in the same palette.
 - Each filter contributes `intensity × filter colour`; contributions are combined additively
   (or in a perceptual space such as Oklab with circular hue handling), never by averaging hue
   as a linear number or by interpolating complementary colours in RGB.
@@ -18,7 +27,9 @@ MUST survive composition without hue drift.
   Segmentation maps become binary (label > 0), optionally feathered.
 
 Rationale: the purpose of the project is that colour encodes wavelength. Muddy or brown output
-means that information has been destroyed.
+means that information has been destroyed. Spreading the target's own filters over the full hue
+range (chosen 2026-12-07 after comparing NGC628 renders) keeps wavelength order while giving the
+most contrast; the hand-made table clustered the common NIRCam filters between cyan and yellow.
 
 ### II. Linear Float Data Path
 
@@ -35,10 +46,12 @@ on processing order rather than on the data.
 
 ### III. Single Source of Filter Truth
 
-All filter metadata (name, instrument, wavelength range, display colour) MUST live in one table.
+All filter metadata (name, instrument, wavelength range, table colour) MUST live in one table.
 
 - Filter and instrument are read from the FITS header, with the file name as fallback only.
-- No secondary lists may duplicate or contradict the table.
+- No secondary lists may duplicate or contradict the table. Derived palettes (Principle I) are
+  computed only from the table's wavelengths and the filters present; they MUST NOT carry their
+  own per-filter list.
 - An unknown filter MUST produce a clear warning and a visible, documented fallback; it MUST NOT
   silently route to a different colour scheme.
 
@@ -122,4 +135,4 @@ Versioning follows semantic versioning:
 Every plan and review checks compliance with the Core Principles. Any deviation MUST be
 justified in the plan's Complexity Tracking table; unjustified complexity is rejected.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-07
+**Version**: 1.1.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-07
