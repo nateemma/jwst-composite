@@ -20,7 +20,7 @@ from reproject import reproject_interp
 from reproject.mosaicking import find_optimal_celestial_wcs
 from scipy import ndimage
 
-from jwstcomp import fitsio, layers, masks, resources
+from jwstcomp import fields, fitsio, layers, masks, resources
 from jwstcomp.fitsio import Exposure
 from jwstcomp.layers import AlignedLayer
 from jwstcomp.stretch import clip_scale
@@ -47,7 +47,8 @@ def compute_fingerprint(exposures: list[Exposure]) -> str:
     """Identify the inputs and options that determine the aligned output."""
     h = hashlib.sha256()
     h.update(f"format={layers.FORMAT_VERSION};feather={FEATHER_PIXELS};"
-             f"clip={CLIP_PERCENTILES};holes={MAX_HOLE_PIXELS};roundtrip=0".encode())
+             f"clip={CLIP_PERCENTILES};holes={MAX_HOLE_PIXELS};roundtrip=0;"
+             f"field={fields.MIRI_FIELD_APERTURE};rim={masks.RIM_WIDTH},{masks.RIM_FRACTION}".encode())
     for e in exposures:
         for p in (e.path, e.segm_path):
             if p is not None:
@@ -77,7 +78,10 @@ def clip_limits(exposures: list[Exposure]) -> dict[str, tuple[float, float]]:
     """Per-filter (lo, hi): widest 0.5/99.5 percentile range over that filter's exposures."""
     limits: dict[str, tuple[float, float]] = {}
     for e in exposures:
-        data, _ = fitsio.read_data(e.path)
+        data, wcs = fitsio.read_data(e.path)
+        field = fields.imager_field(e.path, data.shape, wcs)
+        if field is not None:
+            data[~field] = np.nan
         sample = _sample(data)
         if sample.size == 0:
             log.warning("%s has no finite pixels", e.path.name)
@@ -172,10 +176,20 @@ def align_exposure(e: Exposure, grid: MosaicGrid, clip: tuple[float, float]) -> 
     covers. Memory scales with that area, not with the whole mosaic."""
     data, wcs = fitsio.read_data(e.path)
     fill_holes(data, clip[1])  # saturated cores → brightest value → 1 after scaling
+    field = fields.imager_field(e.path, data.shape, wcs)
+    if field is not None:  # MIRI: drop coronagraph windows (not sky)
+        data[~field] = np.nan
     box = _bbox(data.shape, wcs, grid)
     labels = lwcs = None
     if e.segm_path is not None:
         labels, lwcs = fitsio.read_data(e.segm_path)
+        same_grid = labels.shape == data.shape
+        if field is not None:
+            lfield = field if same_grid else fields.imager_field(e.path, labels.shape, lwcs)
+            labels = masks.drop_segments_outside(labels, lfield)
+        valid = np.isfinite(data) if same_grid else np.isfinite(labels)
+        labels = masks.drop_edge_rims(labels, valid).astype(np.float32)
+        del valid
         box = _union(box, _bbox(labels.shape, lwcs, grid))
     box = _pad(box, int(4 * FEATHER_PIXELS) + 1, grid.shape)  # room for the feathered edge
 
