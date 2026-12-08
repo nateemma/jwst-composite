@@ -220,3 +220,25 @@ tones there are mostly maroon and mauve-brown (e.g. M16's pillars). The range wa
 include dim reds. `tools/colour_report.py`
 reports the brown fraction of an image and of a before/after pair. Baseline:
 `NGC628/NGC628_full_01.png` from the old pipeline.
+
+## R15. Palette and cropping (after NGC628 validation)
+
+**Decision (palette)**: `palette.Palette` assigns each filter a colour from the filters present in
+the target (read from the aligned layers' headers). Present filters sorted by pivot wavelength
+get hue `240° × (1 − i / (n − 1))` (blue → red), HSV saturation 0.85, value 1. A filter that is
+not present (e.g. `colour: F444W` in a config) is placed by interpolating its log pivot
+wavelength between the ranks of its neighbours, clamped to the ends. One filter → white.
+`palette: table` uses the table colours. Hue stops at red (0°) so magenta never appears, which
+keeps "redder = longer" unambiguous.
+
+**Alternatives considered**: fixed log-wavelength hue across all of JWST (NIRCam-only targets
+become all green/cyan); rank within each instrument (natural white starlight, but NIRCam and
+MIRI colours overlap); saturating the table (NGC628 still yellow-green). Rendered side by side
+for the owner, who chose rank within the target.
+
+**Decision (cropping)**: each aligned layer records the mosaic box of its finite data
+(`DATAY0`… keys). A config's frame is the union of those boxes over the target's NIRCam layers
+(`crop: nircam`, default; falls back to all layers if there is no NIRCam), over all layers
+(`data`) or the whole mosaic (`none`). Composition allocates only the frame. Linear composites
+record their origin in the mosaic like aligned layers, so a config can use a composite with a
+different frame: it is placed by position and clipped.

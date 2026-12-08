@@ -151,3 +151,12 @@ def test_parallel_and_serial_give_identical_images(synthetic_target, tmp_path):
         a = np.asarray(Image.open(png))
         b = np.asarray(Image.open(other / png.name))
         np.testing.assert_array_equal(a, b)
+
+
+def test_filters_command_shows_target_palette(synthetic_target, capsys):
+    assert cli.main(["filters", str(synthetic_target)]) == 0
+    out = capsys.readouterr().out
+    lines = [l for l in out.splitlines() if l.startswith("F")]
+    assert [l.split()[0] for l in lines] == ["F200W", "F444W", "F1130W"]  # by wavelength
+    assert "(0.15, 0.15, 1.00)" in lines[0] and "(1.00, 0.15, 0.15)" in lines[-1]  # blue → red
+    assert cli.main(["filters", str(synthetic_target / "nope")]) == 2

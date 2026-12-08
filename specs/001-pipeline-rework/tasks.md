@@ -142,10 +142,28 @@ validation first, legacy configs accepted
 
 ---
 
+## Phase 6b: Palette and cropping (owner decisions after NGC628 validation)
+
+**Goal**: Colours spread by wavelength rank within each target; outputs cropped to the NIRCam
+area. Constitution v1.1.0.
+
+- [X] T046 Amend the constitution (Principles I, III) for the rank palette via `/speckit-constitution`
+- [X] T047 Update `spec.md` (Clarifications, FR-001, FR-027, SC-001) and `research.md` (R15)
+- [X] T048 [P] Tests for `src/jwstcomp/palette.py` in `tests/unit/test_palette.py`: rank order blue→red, wavelength order preserved, interpolation of absent filters, single filter white, `table` palette
+- [X] T049 Implement `src/jwstcomp/palette.py` and use it in `compose.py` for default colours and filter-name `colour:` overrides (resolved at render, not parse)
+- [X] T050 Config keys `palette` (`rank` | `table`) and `crop` (`nircam` | `data` | `none`) in `src/jwstcomp/config.py`, validated with the valid values listed
+- [X] T051 Record each aligned layer's data box (`DATAY0`, `DATAY1`, `DATAX0`, `DATAX1`) in `src/jwstcomp/layers.py`, with a fallback that computes it for older files; composites record their mosaic origin
+- [X] T052 Compose only the config's frame in `src/jwstcomp/compose.py`; place layers and composites by mosaic position, clipped to the frame
+- [X] T053 [P] Tests: frame selection, composites with different crops chaining, preview frames (`tests/unit/test_cutouts.py`, `tests/integration/`)
+- [X] T054 `jwstcomp filters TARGET` prints the target's palette; README section on palettes and cropping
+- [X] T055 Re-render NGC628 (full resolution), check SC-001/SC-002, record in `validation.md`
+
+---
+
 ## Phase 7: Polish & Cross-Cutting Concerns
 
 - [X] T043 [P] Remove the Sync Impact Report comment from `.specify/memory/constitution.md` (per Spec Kit guidance) before the final commit
-- [ ] T044 Run the full quickstart.md validation; confirm `pytest` runs in under 1 minute (SC-008)
+- [X] T044 Run the full quickstart.md validation; confirm `pytest` runs in under 1 minute (SC-008)
 - [ ] T045 Re-render remaining targets with existing aligned data only if time and disk allow (`jwstcomp run --all --steps configs,compose` reports `skipped (run align first)` for others); note results in `specs/001-pipeline-rework/validation.md`
 
 ---

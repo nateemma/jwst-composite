@@ -72,8 +72,10 @@ def test_compose_places_cutouts(tmp_path):
     inside = rgb[10:15, 20:28]
     outside = rgb[0:10]
     # inside the cutout the colour is F1130W's; outside it is F200W's
-    col = np.array(FILTERS["F1130W"].colour) / max(FILTERS["F1130W"].colour)
+    from jwstcomp.palette import Palette
+    pal = Palette.for_filters([FILTERS["F200W"], FILTERS["F1130W"]])
+    col = np.array(pal.colour(FILTERS["F1130W"])) / max(pal.colour(FILTERS["F1130W"]))
     np.testing.assert_allclose(inside / inside.max(axis=2, keepdims=True), np.broadcast_to(col, inside.shape), atol=1e-5)
-    base_col = np.array(FILTERS["F200W"].colour) / max(FILTERS["F200W"].colour)
+    base_col = np.array(pal.colour(FILTERS["F200W"]))
     np.testing.assert_allclose(outside / outside.max(axis=2, keepdims=True), np.broadcast_to(base_col, outside.shape), atol=1e-5)
     np.testing.assert_allclose(wcs.wcs.crpix, _grid_wcs().wcs.crpix)

@@ -20,7 +20,7 @@ from jwstcomp import filters
 from jwstcomp.filters import Filter
 from jwstcomp.stretch import block_reduce
 
-FORMAT_VERSION = 2  # 2: layers are cutouts placed by ORIGINY/ORIGINX in a GRIDNY × GRIDNX mosaic
+FORMAT_VERSION = 3  # 2: cutouts placed by ORIGINY/ORIGINX in a GRIDNY × GRIDNX mosaic; 3: + DATAY0… data box
 ALIGNED_DIR = "aligned"
 COMPOSITES_DIR = "composites"
 
@@ -114,6 +114,11 @@ class AlignedLayer:
         w.wcs.crpix = w.wcs.crpix + np.array([self.origin[1], self.origin[0]])
         return w
 
+    @property
+    def data_box(self) -> tuple[slice, slice] | None:
+        """Mosaic box of the finite data (tighter than ``box``), or None if there is none."""
+        return _finite_box(self.data, self.origin)
+
     def full_data(self) -> np.ndarray:
         """The data placed in a full-mosaic array (NaN elsewhere)."""
         out = np.full(self.grid_shape, np.nan, dtype=np.float32)
@@ -126,6 +131,48 @@ class AlignedLayer:
         out = np.zeros(self.grid_shape, dtype=np.uint8)
         out[self.box] = self.mask
         return out
+
+
+def _finite_box(data: np.ndarray, origin=(0, 0)) -> tuple[slice, slice] | None:
+    finite = np.isfinite(data)
+    rows, cols = np.flatnonzero(finite.any(axis=1)), np.flatnonzero(finite.any(axis=0))
+    if rows.size == 0:
+        return None
+    y0, x0 = origin
+    return slice(y0 + int(rows[0]), y0 + int(rows[-1]) + 1), slice(x0 + int(cols[0]), x0 + int(cols[-1]) + 1)
+
+
+@dataclass(frozen=True)
+class LayerInfo:
+    """What the header of an aligned layer says, without reading its data."""
+
+    path: Path
+    stem: str
+    filter: Filter
+    grid_shape: tuple[int, int]
+    data_box: tuple[slice, slice] | None
+
+    @property
+    def instrument(self) -> str:
+        return self.filter.instrument
+
+
+def layer_info(path: Path) -> LayerInfo:
+    h = read_layer_header(path)
+    f = filters.lookup(h["FILTER"], h.get("INSTRUME"))
+    if "DATAY0" in h:
+        box = None if h["DATAY1"] <= h["DATAY0"] else (
+            slice(h["DATAY0"], h["DATAY1"]), slice(h["DATAX0"], h["DATAX1"]))
+        grid = (h["GRIDNY"], h["GRIDNX"])
+    else:  # older file: compute from the data
+        layer = _read_layer(path)
+        box, grid = layer.data_box, tuple(layer.grid_shape)
+    return LayerInfo(Path(path), h["STEM"], f, grid, box)
+
+
+def target_layers(target: Path) -> list[LayerInfo]:
+    """Header information for every aligned layer of a target, by stem."""
+    return [layer_info(p) for p in sorted((Path(target) / ALIGNED_DIR).glob("*.fits"))]
 
 
 def aligned_path(target: Path, stem: str) -> Path:
@@ -146,6 +193,12 @@ def write_layer(path: Path, layer: AlignedLayer) -> None:
     h["ORIGINX"] = (int(layer.origin[1]), "cutout column 0 in the mosaic")
     h["GRIDNY"] = (int(layer.grid_shape[0]), "mosaic rows")
     h["GRIDNX"] = (int(layer.grid_shape[1]), "mosaic columns")
+    box = layer.data_box
+    y0, y1, x0, x1 = (box[0].start, box[0].stop, box[1].start, box[1].stop) if box else (0, 0, 0, 0)
+    h["DATAY0"] = (y0, "mosaic box of finite data: first row")
+    h["DATAY1"] = (y1, "... row after the last")
+    h["DATAX0"] = (x0, "... first column")
+    h["DATAX1"] = (x1, "... column after the last")
     hdus = [primary, _compressed(layer.data.astype(np.float32), layer.wcs.to_header(), "SCI")]
     if layer.mask is not None:
         hdus.append(_compressed(layer.mask.astype(np.uint8), layer.wcs.to_header(), "MASK"))
@@ -240,14 +293,19 @@ def composite_path(target: Path, name: str, preview: int | None = None) -> Path:
 
 
 def write_composite(path: Path, rgb: np.ndarray, footprint: np.ndarray, wcs: WCS | None,
-                    planar: bool = False) -> None:
+                    planar: bool = False, origin: tuple[int, int] = (0, 0),
+                    grid_shape: tuple[int, int] | None = None) -> None:
     """Store an un-stretched RGB composite as a (3, ny, nx) float32 cube plus footprint.
 
-    ``rgb`` is (ny, nx, 3), or (3, ny, nx) with ``planar=True``.
+    ``rgb`` is (ny, nx, 3), or (3, ny, nx) with ``planar=True``. ``wcs`` describes the stored
+    area, which sits at ``origin`` in a mosaic of ``grid_shape`` (a cropped composite).
     """
     header = wcs.to_header() if wcs is not None else fits.Header()
     primary = fits.PrimaryHDU()
     primary.header["JCFORMAT"] = FORMAT_VERSION
+    primary.header["ORIGINY"], primary.header["ORIGINX"] = int(origin[0]), int(origin[1])
+    gy, gx = grid_shape or footprint.shape
+    primary.header["GRIDNY"], primary.header["GRIDNX"] = int(gy), int(gx)
     cube = rgb.astype(np.float32, copy=False) if planar else np.moveaxis(rgb.astype(np.float32), 2, 0)
     hdus = [
         primary,
@@ -256,6 +314,13 @@ def write_composite(path: Path, rgb: np.ndarray, footprint: np.ndarray, wcs: WCS
     ]
     with atomic_write(path) as tmp:
         fits.HDUList(hdus).writeto(tmp)
+
+
+def composite_placement(path: Path) -> tuple[tuple[int, int], tuple[int, int] | None]:
+    """(origin, grid_shape) of a stored composite; grid_shape None for older files."""
+    h = fits.getheader(path, 0)
+    grid = (h["GRIDNY"], h["GRIDNX"]) if "GRIDNY" in h else None
+    return (h.get("ORIGINY", 0), h.get("ORIGINX", 0)), grid
 
 
 def read_composite(path: Path, planar: bool = False) -> tuple[np.ndarray, np.ndarray, WCS | None]:

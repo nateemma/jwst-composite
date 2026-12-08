@@ -44,15 +44,16 @@ def colourise(intensity: np.ndarray, colour: Sequence[float]) -> np.ndarray:
     return i[..., None] * np.asarray(colour, dtype=np.float32)
 
 
-def resolve_colour(value, default: Filter | None) -> RGB | None:
-    """Turn a config ``colour``/``map`` value into an RGB tuple.
+def resolve_colour(value, default: Filter | None) -> RGB | str | None:
+    """Turn a config ``colour``/``map`` value into an RGB tuple or a filter name.
 
-    ``None`` → the default filter's colour (or ``None`` if there is no default filter).
-    A filter name, ``[r, g, b]`` or a named colour is accepted. Matplotlib colormap names
-    from old configs are not hue-preserving: warn and use the default.
+    ``None`` → ``None`` (use the layer's own filter colour from the palette).
+    ``[r, g, b]`` or a named colour → RGB. A filter name → that filter's canonical name: its
+    colour depends on the target's palette, so it is resolved at render time. Matplotlib
+    colormap names from old configs are not hue-preserving: warn and return ``None``.
     """
     if value is None:
-        return default.colour if default else None
+        return None
     if isinstance(value, (list, tuple)):
         if len(value) != 3 or not all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in value):
             raise ValueError(f"colour {value!r} must be three numbers between 0 and 1")
@@ -65,12 +66,12 @@ def resolve_colour(value, default: Filter | None) -> RGB | None:
             return NAMED_COLOURS[key.lower()]
         tokens = filters.filter_tokens(key)
         if tokens and tokens[0] in filters.FILTERS:
-            return filters.FILTERS[tokens[0]].colour
+            return filters.FILTERS[tokens[0]].name
         if _is_matplotlib_name(key):
             log.warning(
                 "colour map %r is not hue-preserving; using the filter colour instead", key
             )
-            return default.colour if default else None
+            return None
     raise ValueError(
         f"unknown colour {value!r}: use a filter name, [r, g, b] or one of "
         f"{sorted(NAMED_COLOURS)}"

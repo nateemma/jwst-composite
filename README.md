@@ -53,6 +53,7 @@ jwstcomp run NGC628 --preview 8         # fast low-resolution preview → *_prev
 jwstcomp run NGC628 --config config.yaml  # one config (plus the composites it uses)
 jwstcomp check --all                    # validate configs, show what is out of date
 jwstcomp filters                        # print the filter table
+jwstcomp filters NGC628                 # the colours NGC628's filters get
 ```
 
 `./run_pipeline.sh NGC628` still works; it calls `jwstcomp run`.
@@ -109,14 +110,32 @@ are re-rendered; alignment is never repeated.
 
 ## How colour works
 
-- Each filter has one display colour in the filter table (`jwstcomp filters`, defined in
-  `src/jwstcomp/filters.py`). NIRCam runs from blue through cyan, green and yellow to
-  orange. MIRI runs from violet through blue, cyan, green and yellow to orange-red.
+- **Colour encodes wavelength.** By default (`palette: rank`) the filters present in a target
+  are ordered by wavelength and spread evenly from blue (shortest) through cyan, green and
+  yellow to red (longest). Every filter gets a distinct, vivid colour, whichever instruments
+  and filters the target has. `jwstcomp filters NGC628` shows the result:
+
+  ```
+  F200W blue · F300M sky blue · F335M cyan · F360M sea green · F560W green ·
+  F770W yellow-green · F1000W yellow · F1130W orange · F2100W red
+  ```
+
+  A filter's colour therefore depends on which other filters the target has. To use fixed
+  colours instead, set `palette: table` in a config: these are the hand-picked colours in the
+  filter table (`jwstcomp filters`, defined in `src/jwstcomp/filters.py`).
 - A filter's layer is `brightness × filter colour`. Faint emission is dim, but it keeps the
   filter's hue and saturation. It never shifts toward brown.
 - Layers are combined before any stretching, using the blend mode for each layer.
 - At the end, **one** asinh stretch brightens faint detail. It multiplies the three colour
   channels of each pixel by the same factor, so colours are kept exactly.
+
+### Cropping
+
+The mosaic covers every exposure, and a wide MIRI product can make it much larger than the
+NIRCam field. In NGC628, one MIRI mosaic spans 97% of the grid while NIRCam covers 22%. By
+default (`crop: nircam`) each config renders only the area covered by NIRCam data. Other
+choices: `crop: data` covers all exposures, and `crop: none` covers the whole mosaic. Configs
+with different crops can use each other's output; images are placed by sky position.
 
 Stretch settings can be changed per config (see below). Smaller `soft` values give a
 stronger stretch and brighter faint detail. `black_percentile` sets how much of the
@@ -129,6 +148,8 @@ faintest background is pushed to black; raise it if the sky looks noisy.
 ```yaml
 name: NGC628_full_01          # output: NGC628/NGC628_full_01.png
 default_blend: screen         # used by layers without `blend` (default: add)
+palette: rank                 # optional: rank (default) or table
+crop: nircam                  # optional: nircam (default), data or none
 stretch:                      # optional
   soft: 0.1                   # asinh softening; smaller = brighter faint detail
   white_percentile: 99.8      # brightness percentile mapped to white
@@ -139,7 +160,8 @@ layers:
 - file: jw02107-o039_t018_miri_f1130w_img.png   # an exposure
   mask: true                  # only where the segmentation map has sources
   opacity: 0.5
-  # colour: F444W             # optional: another filter's colour, [r, g, b], or "background"
+  # colour: F444W             # optional: another filter's colour (from this target's palette),
+  #                           #   [r, g, b], or "background"
   # gate: true                # only blend where both base and layer are reasonably bright
 ```
 
@@ -147,7 +169,7 @@ layers:
 |-----|---------|---------|
 | `file` | required | An exposure (`<stem>`, `<stem>_img.png` or `<stem>_i2d.fits`), or another config's output (`<name>` or `<name>.png`). |
 | `color` | `true` for exposures | Colour the layer. If `false`, the exposure is used in white. |
-| `colour` | filter colour | Override the colour: a filter name, `[r, g, b]` (each 0–1), `background` or `custom_cool`. For another config's output, this recolours it by its brightness. |
+| `colour` | filter colour | Override the colour: a filter name (its colour in this target's palette), `[r, g, b]` (each 0–1), `background` or `custom_cool`. For another config's output, this recolours it by its brightness. |
 | `mask` | `false` | Multiply by the segmentation mask. |
 | `opacity` | `1.0` | 0–1. |
 | `blend` | `default_blend` | One of the modes below. |
@@ -176,7 +198,8 @@ what was translated:
 
 The old hue-mixing modes are the ones that produced muddy brown and grey, so configs that
 use them now look different, and more colourful. Old renders were also rotated 180°
-relative to the standard north-up orientation used now.
+relative to the standard north-up orientation used now, used the table colours (add
+`palette: table` to get those back), and were not cropped (add `crop: none`).
 
 ---
 

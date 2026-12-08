@@ -61,3 +61,21 @@ a per-job memory estimate and 60% of RAM, so a 16 GB machine runs one job at a t
 Cutout sizes show why the NGC628 mosaic is 14062 × 22406: the `c1019` MIRI products are a
 combined mosaic of several pointings spanning 97% of the grid (18% covered); the NIRCam data
 covers 22% of it. The rendered images are therefore mostly empty below the galaxy.
+
+## Palette and cropping (Constitution v1.1.0)
+
+The owner compared NGC628 previews with four palettes (table, fixed JWST-wide log scale, rank
+within the target, rank within each instrument) and chose rank within the target, cropped to
+the NIRCam area. `jwstcomp filters NGC628` lists the colours: F200W blue → F2100W red.
+
+Full resolution, `config.yaml` unchanged except for defaults; the old image is rotated 180° and
+cropped to the same 7280 × 9465 frame (rows 11563–21028, columns 3679–10959 of the mosaic):
+
+| | Brown | Grey | Median saturation |
+|---|---|---|---|
+| Old pipeline | 8.97% | 13.1% | 0.19 |
+| New (rank palette, crop nircam) | 0.03% | 0.1% | 0.83 |
+
+Starlight (NIRCam F200W–F360M: blue → sea green) sums to cyan; MIRI dust and star formation
+(green → red) shows yellow to orange. Cropping cut compose times further (nircam 12 s,
+background 16 s, NGC628_full_01 32 s, composite 33 s). Full test suite: 23 s (SC-008).

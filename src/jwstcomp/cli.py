@@ -40,7 +40,9 @@ def _parser() -> argparse.ArgumentParser:
     c = sub.add_parser("check", help="validate configs and report what is out of date")
     targets(c)
 
-    f = sub.add_parser("filters", help="print the filter table")
+    f = sub.add_parser("filters", help="print the filter table, or a target's palette")
+    f.add_argument("target", nargs="?", type=Path, metavar="TARGET",
+                   help="show the colours this target's filters get (rank and table palettes)")
     f.add_argument("-v", "--verbose", action="store_true", help=argparse.SUPPRESS)
     f.add_argument("-q", "--quiet", action="store_true", help=argparse.SUPPRESS)
     return p
@@ -76,10 +78,29 @@ def _print_errors(errors: list[str]) -> None:
         print(f"  ✗ {e}", file=sys.stderr)
 
 
-def cmd_filters() -> int:
+def _rgb(c) -> str:
+    return "(" + ", ".join(f"{v:.2f}" for v in c) + ")"
+
+
+def cmd_filters(target: Path | None = None) -> int:
     from jwstcomp.filters import FILTERS
 
-    print(f"{'filter':8} {'instrument':10} {'min':>7} {'pivot':>7} {'max':>7}  colour (r, g, b)")
+    if target is not None:
+        from jwstcomp import fitsio
+        from jwstcomp.palette import Palette
+
+        present = [e.filter for e in fitsio.find_exposures(target)]
+        if not present:
+            print(f"{target}: no *_i2d.fits files", file=sys.stderr)
+            return EXIT_INVALID
+        rank, table = Palette.for_filters(present, "rank"), Palette.for_filters(present, "table")
+        print(f"{target}: {len(rank.filters)} filters, shortest → longest")
+        print(f"{'filter':8} {'instrument':10} {'pivot':>7}  {'rank (default)':20}  table")
+        for f in rank.filters:
+            print(f"{f.name:8} {f.instrument:10} {f.pivot_nm:7.0f}  {_rgb(rank.colour(f)):20}  {_rgb(table.colour(f))}")
+        return EXIT_OK
+
+    print(f"{'filter':8} {'instrument':10} {'min':>7} {'pivot':>7} {'max':>7}  table colour (r, g, b)")
     for f in sorted(FILTERS.values(), key=lambda f: f.pivot_nm):
         lo, mid, hi = f.wavelength_nm
         print(f"{f.name:8} {f.instrument:10} {lo:7.0f} {mid:7.0f} {hi:7.0f}  {f.colour}")
@@ -146,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     _setup_logging(args.verbose, args.quiet)
     if args.command == "filters":
-        return cmd_filters()
+        return cmd_filters(args.target)
     if args.command == "run":
         return cmd_run(args, parser)
     return cmd_check(args, parser)

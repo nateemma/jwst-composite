@@ -61,12 +61,13 @@ def test_luminance_is_channel_mean():
 
 def test_resolve_colour_variants(caplog):
     f = FILTERS["F200W"]
-    assert resolve_colour(None, f) == f.colour
-    assert resolve_colour("F444W", f) == FILTERS["F444W"].colour
+    assert resolve_colour(None, f) is None  # own filter's palette colour, chosen at render
+    assert resolve_colour("F444W", f) == "F444W"  # palette colour of F444W, chosen at render
+    assert resolve_colour("clear-f444w", f) == "F444W"
     assert resolve_colour([0.1, 0.2, 0.3], f) == (0.1, 0.2, 0.3)
     bg = resolve_colour("background", f)
     assert max(bg) == pytest.approx(1.0)
-    assert resolve_colour("afmhot", f) == f.colour  # not hue-preserving → filter colour
+    assert resolve_colour("afmhot", f) is None  # not hue-preserving → own filter colour
     assert "not hue-preserving" in caplog.text
 
 

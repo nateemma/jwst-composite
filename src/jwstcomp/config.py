@@ -13,6 +13,7 @@ from pathlib import Path
 import yaml
 
 from jwstcomp import blend, colour, fitsio
+from jwstcomp.palette import DEFAULT_PALETTE, PALETTES
 from jwstcomp.filters import RGB
 
 log = logging.getLogger(__name__)
@@ -22,6 +23,8 @@ DEFAULT_SOFT = 0.1
 DEFAULT_WHITE_PERCENTILE = 99.8
 DEFAULT_BLACK_PERCENTILE = 10.0
 DEFAULT_GATE_THRESHOLD = 0.13
+CROPS = ("nircam", "data", "none")
+DEFAULT_CROP = "nircam"
 CONFIG_GLOB = "config*.yaml"
 
 # old name → (new mode, gate). "default_blend" counts once even if no layer uses it.
@@ -40,7 +43,7 @@ LEGACY_BLEND: dict[str, tuple[str, bool]] = {
 }
 REMOVED_BLEND = {"divide": "use 'subtract' or 'multiply'"}
 
-TOP_KEYS = {"name", "default_blend", "stretch", "layers"}
+TOP_KEYS = {"name", "default_blend", "stretch", "layers", "palette", "crop"}
 STRETCH_KEYS = {"soft", "white_percentile", "black_percentile"}
 LAYER_KEYS = {"file", "color", "colour", "map", "mask", "opacity", "blend", "gate",
               "mask_blacks", "gate_threshold"}
@@ -72,7 +75,8 @@ class CompositeSource:
 class LayerSpec:
     source: AlignedSource | CompositeSource
     colourise: bool
-    colour: RGB | None  # None = filter colour (aligned) / own RGB (composite)
+    colour: RGB | str | None  # RGB; a filter name (palette colour, resolved at render);
+    # None = own filter's palette colour (aligned) / own RGB (composite)
     mask: bool
     opacity: float
     blend: str
@@ -95,6 +99,8 @@ class CompositeConfig:
     stretch: Stretch
     layers: list[LayerSpec]
     warnings: list[str] = field(default_factory=list)
+    palette: str = DEFAULT_PALETTE
+    crop: str = DEFAULT_CROP
 
     @property
     def dependencies(self) -> set[str]:
@@ -192,6 +198,15 @@ def parse_config(
         if soft is not None and white is not None and black is not None:
             stretch = Stretch(soft, white, black)
 
+    palette_kind = data.get("palette", DEFAULT_PALETTE)
+    if palette_kind not in PALETTES:
+        errors.append(f"{fname}: unknown palette {palette_kind!r}. Valid: {', '.join(PALETTES)}")
+        palette_kind = DEFAULT_PALETTE
+    crop = data.get("crop", DEFAULT_CROP)
+    if crop not in CROPS:
+        errors.append(f"{fname}: unknown crop {crop!r}. Valid: {', '.join(CROPS)}")
+        crop = DEFAULT_CROP
+
     raw_layers = data.get("layers")
     if not isinstance(raw_layers, list) or not raw_layers:
         errors.append(f"{fname}: 'layers' must be a non-empty list")
@@ -233,8 +248,8 @@ def parse_config(
                 rgb = None
             else:
                 rgb = colour.resolve_colour(colour_value, default_filter)
-                if rgb is not None and default_filter is not None and rgb == default_filter.colour:
-                    rgb = None
+                if default_filter is not None and rgb == default_filter.name:
+                    rgb = None  # its own filter: same as no override
         except ValueError as exc:
             errors.append(f"{where}: {exc}")
             rgb = None
@@ -283,7 +298,8 @@ def parse_config(
                             + (" with gate" if gate else ""))
     if errors:
         return None, errors
-    return CompositeConfig(name.strip(), path, default_blend, stretch, specs, warnings), []
+    return CompositeConfig(name.strip(), path, default_blend, stretch, specs, warnings,
+                           palette_kind, crop), []
 
 
 def config_paths(target: Path) -> list[Path]:

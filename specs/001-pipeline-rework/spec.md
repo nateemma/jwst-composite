@@ -8,6 +8,17 @@
 
 **Input**: User description: "Rework the JWST composite pipeline to fix the colour problems identified in the code review and clean up the architecture, in line with the constitution. P1: colour fidelity — final composites must show each filter in its table colour (blue for short NIRCam wavelengths through to orange/red for long MIRI wavelengths) instead of the current muddy brown; causes are MIRI and unlisted NIRCam filters using the afmhot colormap instead of the filter table, colour ramps that darken hue into brown, RGB interpolation/hue averaging of complementary colours, and segmentation masks built from normalised source label IDs that dim sources at random. P2: correct data handling — linear float intermediates instead of 8-bit PNGs between steps, single final stretch, binary segmentation masks, fix scale_data divide bug and load_image_file undefined variable. P3: architecture — an importable package with no import-time side effects, a single filter table, one CLI that runs any subset of steps on a target directory, skips up-to-date steps, never overwrites hand-edited configs, validated configs, logging, pytest tests for the image maths, experiments moved out of the main tree, README updated. Existing per-target YAML layer configs should keep working or be migrated automatically."
 
+## Clarifications
+
+### Session 2026-12-07
+
+- Q: Which way should filters get their colours? (NGC628 rendered with the table, a fixed
+  JWST-wide scale, rank within the target, and rank within each instrument) → A: rank within the
+  target: shortest filter present is blue, longest red, evenly by rank. Constitution amended to
+  v1.1.0. The table remains available as `palette: table`.
+- Q: NGC628's mosaic is mostly empty (one MIRI product spans 97% of it, NIRCam 22%). Crop
+  outputs? → A: crop to the NIRCam area by default, with a per-config option to turn it off.
+
 ## User Scenarios & Testing *(mandatory)*
 
 The user is an amateur astro-imager who downloads JWST Level-3 products for a target (a
@@ -18,23 +29,24 @@ They tune the look of each target by editing that target's layer config.
 
 The user runs the pipeline on a target that has both NIRCam and MIRI data. The final composite
 shows short-wavelength structure in blues, mid wavelengths in cyans/greens/yellows and the
-longest MIRI wavelengths in oranges and reds, each matching that filter's entry in the filter
-table. Regions where filters overlap mix their colours additively (for example blue plus orange
+longest MIRI wavelengths in oranges and reds, each matching that filter's colour in the
+target's palette (by default the target's filters spread by wavelength rank from blue to red;
+see Clarifications). Regions where filters overlap mix their colours additively (for example blue plus orange
 reads as a brighter, whiter tone), never as muddy brown or grey.
 
 **Why this priority**: Colour that encodes wavelength is the whole point of the project, and
 the brown overlays are the defect the user reported.
 
 **Independent Test**: Run the pipeline on one reference target (NGC628) and on synthetic test
-images; compare the hue of each filter's contribution in the output to the table colour.
+images; compare the hue of each filter's contribution in the output to its palette colour.
 
 **Acceptance Scenarios**:
 
 1. **Given** a target containing a MIRI F1130W image, **When** the composite is produced,
-   **Then** pixels dominated by F1130W have the hue of F1130W's table colour (not an
+   **Then** pixels dominated by F1130W have the hue of F1130W's palette colour (not an
    orange-brown taken from any other colour scheme).
 2. **Given** a NIRCam filter that was missing from the old NIRCam list (for example F335M),
-   **When** the composite is produced, **Then** it is coloured from its table entry like any
+   **When** the composite is produced, **Then** it is coloured from the palette like any
    other filter.
 3. **Given** a faint region of a single filter, **When** the composite is produced, **Then**
    the region is dim but keeps the filter's hue and saturation rather than shifting toward brown.
@@ -153,8 +165,13 @@ follow the README from a fresh clone to a produced image.
 
 **Colour fidelity (P1)**
 
-- **FR-001**: Every filter MUST be coloured from its single filter-table entry, for NIRCam and
-  MIRI alike.
+- **FR-001**: Every filter MUST be coloured from the config's palette, for NIRCam and MIRI
+  alike. The default palette (`rank`) orders the target's filters by pivot wavelength and spreads
+  them evenly over hue from blue to red; `palette: table` uses the filter table's colours. Both
+  derive only from the filter table (Constitution v1.1.0, Principles I and III).
+- **FR-027**: Output images MUST by default be cropped to the area covered by NIRCam data (the
+  background), with a per-config `crop` choice of `nircam`, `data` (all exposures) or `none`
+  (whole mosaic). Configs with different crops MUST still combine correctly.
 - **FR-002**: Colouring a filter MUST scale its colour by intensity only, so the hue and
   saturation of a filter's contribution are constant across brightness levels.
 - **FR-003**: Combining layers MUST NOT linearly average hue values or interpolate complementary
@@ -228,8 +245,8 @@ follow the README from a fresh clone to a produced image.
 
 ### Measurable Outcomes
 
-- **SC-001**: For every filter in the table, an isolated layer of that filter composited on black
-  has a hue within 5° of the table colour at all brightness levels above the noise floor.
+- **SC-001**: For every filter, an isolated layer of that filter composited on black has a hue
+  within 5° of its palette colour at all brightness levels above the noise floor.
 - **SC-002**: In the NGC628 reference composite, the share of image pixels classified as brown
   (low-to-mid brightness, orange hue, low saturation) drops by at least 75% compared with the
   baseline output, judged alongside a side-by-side before/after render.
@@ -254,8 +271,9 @@ follow the README from a fresh clone to a produced image.
 - The final output format stays an 8-bit PNG per composite; higher bit-depth output is out of
   scope.
 - Old intermediates and outputs are left on disk; cleanup is the user's choice.
-- The filter colours already in the table are the intended palette; retuning the palette is out
-  of scope, although the table becomes the one place to do it.
+- Palette: originally the table colours were assumed to be the intended palette. Validation on
+  NGC628 showed they cluster the common NIRCam filters between cyan and yellow (a yellow-green
+  galaxy), so the owner chose a wavelength-rank palette (see Clarifications).
 - Calibration of raw data with the STScI pipeline and downloading from MAST remain out of scope.
 - Old blend mode names that produced hue drift (`hue_mix`, `color_mix`, `color_ave`, `color`)
   are mapped to colour-preserving equivalents rather than reproduced exactly; the visual result

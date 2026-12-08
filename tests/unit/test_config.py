@@ -49,7 +49,7 @@ def test_legacy_file_and_keys_resolve():
     assert first.source == CompositeSource("background") and first.colourise is False
     assert second.source == AlignedSource("jw1_nircam_clear-f200w")
     assert second.gate and second.mask and second.opacity == 0.4
-    assert second.colour == FILTERS["F444W"].colour
+    assert second.colour == "F444W"
     assert cfg.dependencies == {"background"}
 
 
@@ -133,3 +133,12 @@ def test_invalid_yaml_reported(tmp_path):
     with pytest.raises(ConfigError) as exc:
         config.load_target_configs(tmp_path, exposures=[])
     assert "invalid YAML" in str(exc.value)
+
+
+def test_palette_and_crop_keys():
+    cfg = ok({"name": "x", "layers": [{"file": "jw1_miri_f1130w"}]})
+    assert cfg.palette == "rank" and cfg.crop == "nircam"
+    cfg = ok({"name": "x", "palette": "table", "crop": "none", "layers": [{"file": "jw1_miri_f1130w"}]})
+    assert cfg.palette == "table" and cfg.crop == "none"
+    msg = errors({"name": "x", "palette": "rainbow", "crop": "tight", "layers": [{"file": "jw1_miri_f1130w"}]})
+    assert "rainbow" in msg and "rank, table" in msg and "tight" in msg and "nircam, data, none" in msg
