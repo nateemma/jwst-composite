@@ -213,6 +213,24 @@ pytest                   # unit tests + a small synthetic end-to-end target (sec
 python tools/colour_report.py BEFORE.png AFTER.png --side-by-side cmp.png
 ```
 
+### Finding more targets
+
+`tools/find_targets.py` lists public JWST targets you do not have yet, ranked by how many
+NIRCam and MIRI filters they were observed in (both instruments earn a bonus). It queries
+MAST once a day (cached in `~/.cache/jwstcomp/`), groups observations by position, and drops
+calibration, solar-system, blank-field, deep-survey and lensing-cluster pointings
+(`--surveys` keeps them). Needs `uv pip install --python .venv "jwstcomp[tools]"`.
+
+```sh
+python tools/find_targets.py                          # top 30
+python tools/find_targets.py --need-miri --kind "nebula|cluster|remnant"
+python tools/find_targets.py --files 4                # i2d files and sizes of candidate 4
+python tools/find_targets.py --download 4 --to Westerlund2   # then: jwstcomp run Westerlund2
+```
+
+Sizes vary a lot: a large NIRCam mosaic is ~5 GB per filter. Check with `--files` first.
+
+
 The colour report measures how much of an image is muddy "brown" (dim warm tones), and
 writes a downscaled before/after comparison.
 
@@ -220,7 +238,7 @@ writes a downscaled before/after comparison.
 |------|----------|
 | `src/jwstcomp/` | The library and CLI: `filters`, `palette`, `fitsio`, `fields`, `stretch`, `colour`, `layers`, `settings`, `align`, `merge`, `lrgb`, `compose`, `pipeline`, `cli`. |
 | `tests/` | `unit/` for the image maths; `integration/` for whole-pipeline runs on a small synthetic target. |
-| `tools/` | Developer utilities: `colour_report.py`. |
+| `tools/` | Utilities: `colour_report.py`, `find_targets.py`. |
 | `experiments/lrgb_check.py` | Measures a rendered target: composite vs background brightness, dark and white pixel shares, merged-tile overlaps. |
 | `experiments/legacy/` | The previous scripts, for comparison. |
 | `specs/` | Spec Kit design documents (spec, plan, research, tasks). |

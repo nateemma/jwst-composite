@@ -51,3 +51,27 @@ Yes: align clipped every filter at its 99.5th percentile, so every galaxy core w
 
 Review images: `/private/tmp/claude-501/s/351445257186/scratchpad/{NGC7320,CassiopeiaA,NGC628}_003d.png`,
 `NGC7320_003d_{background,composite}_crop.png`.
+
+## Remaining targets (T013), full resolution, after acceptance
+
+All 11 re-aligned, merged and composed without errors (about 19 min in total).
+
+| target | align | merge | compose | channel at 255 (bg / comp) |
+|---|---|---|---|---|
+| ARP142 | 25 s | 9 s | 39 s | 0.11 / 0.11 % |
+| Cartwheel | 26 s | 9 s | 21 s | 0.10 / 0.10 % |
+| HH46 | 52 s | 21 s | 82 s | 0.02 / 0.02 % |
+| M16 | 36 s | 15 s | 81 s | 0.01 / 0.01 % |
+| NGC1566 | 49 s | 13 s | 29 s | 0.10 / 0.10 % |
+| NGC3132 | 16 s | 5 s | 19 s | 0.09 / 0.09 % |
+| NGC602 | 44 s | 15 s | 54 s | 0.02 / 0.02 % |
+| Serpens | 40 s | 21 s | 76 s | 0.05 / 0.05 % |
+| SpanishDancer | 60 s | 19 s | 34 s | 0.10 / 0.09 % |
+| TarantulaNebula | 75 s | 26 s | 91 s | 0.01 / 0.01 % |
+| WR124 | 24 s | 8 s | 21 s | 0.06 / 0.06 % |
+
+Review sheets: `/private/tmp/claude-501/s/351445257186/scratchpad/others_{1,2}.png`.
+Open points: M16 composite has a reddish MIRI tile patch at the top (like NGC7320's strip
+left of NGC7317); NGC602 and HH46 backgrounds show tile/stripe structure from the data; the
+spiral galaxies (NGC1566, SpanishDancer) are strongly orange, as NGC628 was before its
+`miri_strength: 1.0`.

@@ -12,4 +12,4 @@
 - [X] T010 README colour and settings sections
 - [X] T011 Full-resolution NGC7320, CassiopeiaA, NGC628; measurements in validation.md; owner review
 - [X] T012 Commit (owner accepted NGC7320, CassiopeiaA, NGC628 renders 2026-12-08)
-- [ ] T013 Re-run remaining targets (re-align required: FR-009)
+- [X] T013 Re-run remaining targets (re-align required: FR-009); results in validation.md

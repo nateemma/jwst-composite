@@ -21,6 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 experiments = ["matplotlib>=3.8"]
+tools = ["astroquery>=0.4.7"]
 
 [project.scripts]
 jwstcomp = "jwstcomp.cli:main"
