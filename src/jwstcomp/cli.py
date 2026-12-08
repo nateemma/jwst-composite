@@ -33,6 +33,9 @@ def _parser() -> argparse.ArgumentParser:
                    help="re-run steps even if up to date; overwrite generated configs")
     r.add_argument("--preview", type=int, metavar="N",
                    help="compose from layers block-averaged by N (≥ 2)")
+    r.add_argument("-j", "--jobs", type=int, metavar="N",
+                   help="exposures to align / configs to compose at once "
+                        "(default: as many as CPU cores and memory allow)")
 
     c = sub.add_parser("check", help="validate configs and report what is out of date")
     targets(c)
@@ -110,7 +113,7 @@ def cmd_run(args, parser) -> int:
         print(f"== {plan.target}")
         for w in plan.warnings:
             logging.getLogger("jwstcomp").warning("  ! %s", w)
-        for step, status in pipeline.run(plan, steps, args.force, args.preview):
+        for step, status in pipeline.run(plan, steps, args.force, args.preview, args.jobs):
             print(f"  {step}: {status}")
             failed |= status.startswith("failed")
     return EXIT_STEP_FAILED if failed else EXIT_OK

@@ -20,7 +20,7 @@ from reproject import reproject_interp
 from reproject.mosaicking import find_optimal_celestial_wcs
 from scipy import ndimage
 
-from jwstcomp import fitsio, layers, masks
+from jwstcomp import fitsio, layers, masks, resources
 from jwstcomp.fitsio import Exposure
 from jwstcomp.layers import AlignedLayer
 from jwstcomp.stretch import clip_scale
@@ -33,6 +33,7 @@ FEATHER_PIXELS = 2.0
 # larger ones are coverage gaps (left empty).
 MAX_HOLE_PIXELS = 10_000
 _STATS_SAMPLE = 4_000_000
+# Part of the output: changing any of these makes existing aligned files out of date.
 
 
 @dataclass(frozen=True)
@@ -46,7 +47,7 @@ def compute_fingerprint(exposures: list[Exposure]) -> str:
     """Identify the inputs and options that determine the aligned output."""
     h = hashlib.sha256()
     h.update(f"format={layers.FORMAT_VERSION};feather={FEATHER_PIXELS};"
-             f"clip={CLIP_PERCENTILES};holes={MAX_HOLE_PIXELS}".encode())
+             f"clip={CLIP_PERCENTILES};holes={MAX_HOLE_PIXELS};roundtrip=0".encode())
     for e in exposures:
         for p in (e.path, e.segm_path):
             if p is not None:
@@ -132,46 +133,97 @@ def _bbox(shape: tuple[int, int], wcs: WCS, grid: MosaicGrid) -> tuple[slice, sl
     return slice(y0, y1), slice(x0, x1)
 
 
-def _reproject_into(data, wcs, grid: MosaicGrid, box, order: str):
-    """Reproject only into ``box`` of the mosaic; returns (values, footprint) for the box."""
-    sub_wcs = grid.wcs.slice(box)
-    shape = (box[0].stop - box[0].start, box[1].stop - box[1].start)
-    return reproject_interp((data, wcs), sub_wcs, shape_out=shape, order=order)
+STRIP_ROWS = 1024  # reproject this many mosaic rows at a time (bounds temporary memory)
+
+
+def _union(a: tuple[slice, slice], b: tuple[slice, slice]) -> tuple[slice, slice]:
+    return (slice(min(a[0].start, b[0].start), max(a[0].stop, b[0].stop)),
+            slice(min(a[1].start, b[1].start), max(a[1].stop, b[1].stop)))
+
+
+def _pad(box: tuple[slice, slice], pad: int, shape: tuple[int, int]) -> tuple[slice, slice]:
+    return (slice(max(box[0].start - pad, 0), min(box[0].stop + pad, shape[0])),
+            slice(max(box[1].start - pad, 0), min(box[1].stop + pad, shape[1])))
+
+
+def _reproject_strips(data, wcs, grid: MosaicGrid, box, order: str) -> tuple[np.ndarray, np.ndarray]:
+    """Reproject onto ``box`` of the mosaic, STRIP_ROWS rows at a time, into float32.
+
+    Returns (values, footprint>0) for the box. ``roundtrip_coords`` is off: it guards
+    against projections that are not invertible across the sky, which does not happen
+    for the small tangent-plane fields here (checked identical on NGC628).
+    """
+    ny, nx = box[0].stop - box[0].start, box[1].stop - box[1].start
+    values = np.full((ny, nx), np.nan, dtype=np.float32)
+    footprint = np.zeros((ny, nx), dtype=np.float32)
+    for y0 in range(0, ny, STRIP_ROWS):
+        y1 = min(y0 + STRIP_ROWS, ny)
+        strip = (slice(box[0].start + y0, box[0].start + y1), box[1])
+        reproject_interp(
+            (data, wcs), grid.wcs.slice(strip), shape_out=(y1 - y0, nx), order=order,
+            output_array=values[y0:y1], output_footprint=footprint[y0:y1],
+            roundtrip_coords=False,
+        )
+    return values, footprint > 0
 
 
 def align_exposure(e: Exposure, grid: MosaicGrid, clip: tuple[float, float]) -> AlignedLayer:
+    """Reproject one exposure (and its segmentation map) onto the part of the mosaic it
+    covers. Memory scales with that area, not with the whole mosaic."""
     data, wcs = fitsio.read_data(e.path)
     fill_holes(data, clip[1])  # saturated cores → brightest value → 1 after scaling
     box = _bbox(data.shape, wcs, grid)
-    values, footprint = _reproject_into(data, wcs, grid, box, "bilinear")
-    del data
-    values = clip_scale(values.astype(np.float32), *clip)
-    values[footprint <= 0] = np.nan
-    full = np.full(grid.shape, np.nan, dtype=np.float32)
-    full[box] = values
-    del values, footprint
-
-    mask = None
+    labels = lwcs = None
     if e.segm_path is not None:
         labels, lwcs = fitsio.read_data(e.segm_path)
-        lbox = _bbox(labels.shape, lwcs, grid)
-        rl, rfp = _reproject_into(labels, lwcs, grid, lbox, "nearest-neighbor")
+        box = _union(box, _bbox(labels.shape, lwcs, grid))
+    box = _pad(box, int(4 * FEATHER_PIXELS) + 1, grid.shape)  # room for the feathered edge
+
+    values, covered = _reproject_strips(data, wcs, grid, box, "bilinear")
+    del data
+    values = clip_scale(values, *clip)
+    values[~covered] = np.nan
+    del covered
+
+    mask = None
+    if labels is not None:
+        rl, rcovered = _reproject_strips(labels, lwcs, grid, box, "nearest-neighbor")
         del labels
-        # feather inside a padded box only; the rest of the mosaic is empty
-        pad = int(4 * FEATHER_PIXELS) + 1
-        gy, gx = grid.shape
-        py = slice(max(lbox[0].start - pad, 0), min(lbox[0].stop + pad, gy))
-        px = slice(max(lbox[1].start - pad, 0), min(lbox[1].stop + pad, gx))
-        local = np.zeros((py.stop - py.start, px.stop - px.start), dtype=bool)
-        iy, ix = lbox[0].start - py.start, lbox[1].start - px.start
-        local[iy : iy + rl.shape[0], ix : ix + rl.shape[1]] = masks.binary_mask(np.where(rfp > 0, rl, 0))
-        mask = np.zeros(grid.shape, dtype=np.uint8)
-        mask[py, px] = masks.feather(local, FEATHER_PIXELS)
-    return AlignedLayer(e.stem, e.filter, full, mask, grid.wcs, clip, grid.fingerprint)
+        mask = masks.feather(rcovered & masks.binary_mask(rl), FEATHER_PIXELS)
+        del rl, rcovered
+    return AlignedLayer(e.stem, e.filter, values, mask, grid.wcs.slice(box), clip, grid.fingerprint,
+                        origin=(box[0].start, box[1].start), grid_shape=grid.shape)
 
 
-def align_target(target: Path, force: bool = False) -> str:
-    """Align all exposures in ``target``. Returns a short status string."""
+def _align_and_write(target: Path, e: Exposure, grid: MosaicGrid, clip: tuple[float, float]) -> str:
+    """Worker: align one exposure and write its layer file."""
+    import warnings
+
+    from astropy.wcs import FITSFixedWarning
+
+    warnings.filterwarnings("ignore", category=FITSFixedWarning)
+    t0 = time.monotonic()
+    layers.write_layer(layers.aligned_path(target, e.stem), align_exposure(e, grid, clip))
+    return f"{e.stem} [{e.filter.name}] {time.monotonic() - t0:.0f} s"
+
+
+def memory_estimate(e: Exposure, grid: MosaicGrid) -> int:
+    """Rough peak bytes for aligning ``e``: source + segmentation in memory, the cutout
+    (values, footprint, mask, feather temporaries, compression) and one strip of
+    reprojection temporaries (float64 coordinates)."""
+    (sy, sx), wcs = fitsio.read_wcs(e.path)
+    box = _bbox((sy, sx), wcs, grid)
+    cut = (box[0].stop - box[0].start) * (box[1].stop - box[1].start)
+    strip = STRIP_ROWS * (box[1].stop - box[1].start)
+    return sy * sx * 4 * 4 + cut * 24 + strip * 8 * 12 + 300_000_000
+
+
+def align_target(target: Path, force: bool = False, jobs: int | None = None) -> str:
+    """Align all exposures in ``target``. Returns a short status string.
+
+    ``jobs`` exposures are processed at once in separate processes; by default as many as
+    CPU cores and memory allow (see ``resources.auto_jobs``).
+    """
     target = Path(target)
     exposures = fitsio.find_exposures(target)
     if not exposures:
@@ -185,10 +237,16 @@ def align_target(target: Path, force: bool = False) -> str:
     limits = clip_limits(exposures)
     grid = mosaic_grid(exposures, fingerprint)
     log.info("Mosaic grid %d × %d", grid.shape[1], grid.shape[0])
-    for i, e in enumerate(exposures, 1):
-        if e.filter.name not in limits:
-            continue
-        log.info("(%d/%d) Reprojecting %s [%s]", i, len(exposures), e.stem, e.filter.name)
-        layer = align_exposure(e, grid, limits[e.filter.name])
-        layers.write_layer(layers.aligned_path(target, e.stem), layer)
-    return f"ran ({len(exposures)} layers, {time.monotonic() - t0:.0f} s)"
+    todo = [e for e in exposures if e.filter.name in limits]
+    per_job = max(memory_estimate(e, grid) for e in todo)
+    n = resources.auto_jobs(len(todo), per_job, jobs)
+    log.info("Aligning %d exposures, %d at a time (≈%.1f GB each)", len(todo), n, per_job / 1e9)
+    if n <= 1:
+        for i, e in enumerate(todo, 1):
+            log.info("(%d/%d) %s", i, len(todo), _align_and_write(target, e, grid, limits[e.filter.name]))
+    else:
+        resources.run_parallel(
+            [(_align_and_write, (target, e, grid, limits[e.filter.name])) for e in todo], n,
+            lambda i, msg: log.info("(%d/%d) %s", i, len(todo), msg),
+        )
+    return f"ran ({len(todo)} layers, {n} at a time, {time.monotonic() - t0:.0f} s)"

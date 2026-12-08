@@ -65,6 +65,7 @@ Options for `run`:
 | `--config NAME` | Compose only this config (file name or output name), plus anything it depends on. Repeatable. |
 | `--force` | Redo steps even if up to date. With `configs`, also overwrite generated configs. |
 | `--preview N` | Compose from layers shrunk by a factor N, for fast iteration. Writes `<name>_preview.png`. The shrunk layers are cached in `aligned/preview<N>/`, so only the first preview is slow. |
+| `-j N`, `--jobs N` | Exposures to align, or configs to compose, at once. Default: as many as CPU cores and memory allow. |
 | `-v` / `-q` | More or less output. |
 
 Every config for every target is checked **before** any slow work starts. If there is a
@@ -96,8 +97,10 @@ are re-rendered; alignment is never repeated.
    them. It then reprojects each exposure onto that grid. Each filter is scaled linearly so
    its 0.5th–99.5th percentile range maps to 0–1. Small enclosed NaN holes (saturated star
    cores) become white. Segmentation maps become simple yes/no masks with softened edges.
-   Output: one losslessly compressed float32 FITS file per exposure in `aligned/`, carrying
-   the mosaic WCS. You can open these in DS9.
+   Output: one losslessly compressed float32 FITS file per exposure in `aligned/`. Each
+   holds only the part of the mosaic its exposure covers, with its own WCS and its position
+   in the mosaic (`ORIGINY`/`ORIGINX`), so you can open them in DS9. Exposures are aligned in
+   parallel.
 3. **compose** renders every config in dependency order. For example, `nircam` comes
    before `background`, which comes before the final image. PNGs are written with north up
    and east left.

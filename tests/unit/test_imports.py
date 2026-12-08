@@ -46,3 +46,12 @@ def test_import_has_no_side_effects(tmp_path):
 def test_modules_import_cleanly():
     for name in MODULES:
         importlib.import_module(name)
+
+
+def test_auto_jobs_limits():
+    from jwstcomp import resources
+    assert resources.auto_jobs(1, 1) == 1
+    assert resources.auto_jobs(5, 1, requested=3) == 3
+    assert resources.auto_jobs(2, 1, requested=8) == 2
+    assert resources.auto_jobs(100, 1) == resources.cpu_count()
+    assert resources.auto_jobs(100, resources.total_memory()) == 1  # one job per all of RAM

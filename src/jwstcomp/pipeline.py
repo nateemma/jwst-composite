@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from jwstcomp import align, compose, config, fitsio, layers
+from jwstcomp import align, compose, config, fitsio, layers, resources
 from jwstcomp.config import CompositeConfig, ConfigError
 
 log = logging.getLogger(__name__)
@@ -113,7 +113,7 @@ def missing_layers(c: CompositeConfig, target: Path) -> list[str]:
 
 
 def run(plan: Plan, steps: tuple[str, ...] = STEPS, force: bool = False,
-        preview: int | None = None) -> list[tuple[str, str]]:
+        preview: int | None = None, jobs: int | None = None) -> list[tuple[str, str]]:
     """Execute the selected steps for one prepared target. Returns (step, status) pairs."""
     target = plan.target
     status: list[tuple[str, str]] = []
@@ -125,42 +125,112 @@ def run(plan: Plan, steps: tuple[str, ...] = STEPS, force: bool = False,
 
     if "align" in steps:
         try:
-            status.append(("align", align.align_target(target, force=force)))
+            status.append(("align", align.align_target(target, force=force, jobs=jobs)))
         except Exception as exc:  # report and carry on with other targets
             log.exception("align failed for %s", target)
             status.append(("align", f"failed ({exc})"))
             return status
 
     if "compose" in steps:
-        status.extend(_compose(plan, force, preview))
+        status.extend(_compose(plan, force, preview, jobs))
     return status
 
 
-def _compose(plan: Plan, force: bool, preview) -> list[tuple[str, str]]:
+COMPOSE_BYTES_PER_PIXEL = 40  # planar float32 RGB + stretch temporaries + 8-bit image
+
+
+def _grid_pixels(plan: Plan, preview: int | None) -> int:
+    for e in plan.exposures:
+        path = layers.aligned_path(plan.target, e.stem)
+        if path.exists():
+            h = layers.read_layer_header(path)
+            if "GRIDNY" in h:
+                n = preview if preview and preview > 1 else 1
+                return (h["GRIDNY"] // n) * (h["GRIDNX"] // n)
+    return 0
+
+
+def _render(c: CompositeConfig, target: Path, preview, write_linear: bool) -> float:
+    """Worker: render one config; returns seconds taken."""
+    import warnings
+
+    from astropy.wcs import FITSFixedWarning
+
+    warnings.filterwarnings("ignore", category=FITSFixedWarning)
+    t0 = time.monotonic()
+    compose.render(c, target, preview, write_linear=write_linear)
+    return time.monotonic() - t0
+
+
+def _compose(plan: Plan, force: bool, preview, jobs: int | None = None) -> list[tuple[str, str]]:
+    """Render the selected configs, independent ones in parallel.
+
+    A config starts once the composites it uses are done; if one of them failed or was
+    skipped it is skipped too, rather than rendered from stale data.
+    """
     target = plan.target
     if not plan.selected:
         return [("compose", "skipped (no configs)")]
     linear_needed = needs_linear(plan)
-    results = []
-    for c in plan.selected:
-        label = f"compose {c.name}"
+    names = {c.name for c in plan.selected}
+    deps = {c.name: set(c.dependencies) & names for c in plan.selected}
+    status: dict[str, str] = {}
+    ok: set[str] = set()  # finished or up to date: dependants may start
+
+    def start_or_settle(c: CompositeConfig) -> bool:
+        """Settle ``c`` without rendering if possible; True if it must be rendered."""
+        bad = sorted(d for d in deps[c.name] if d in status and d not in ok)
+        if bad:
+            status[c.name] = f"skipped ({', '.join(bad)} not available)"
+            return False
         missing = missing_layers(c, target)
         if missing:
-            results.append((label, f"skipped (run align first: {len(missing)} layers missing)"))
-            continue
-        write_linear = c.name in linear_needed
-        if not force and compose_up_to_date(c, target, preview, write_linear):
-            results.append((label, "up-to-date"))
-            continue
-        t0 = time.monotonic()
-        try:
-            compose.render(c, target, preview, write_linear=write_linear)
-        except Exception as exc:
-            log.exception("compose %s failed", c.name)
-            results.append((label, f"failed ({exc})"))
-            continue
-        results.append((label, f"ran ({time.monotonic() - t0:.0f} s)"))
-    return results
+            status[c.name] = f"skipped (run align first: {len(missing)} layers missing)"
+            return False
+        if not force and compose_up_to_date(c, target, preview, c.name in linear_needed):
+            status[c.name] = "up-to-date"
+            ok.add(c.name)
+            return False
+        return True
+
+    def finish(c: CompositeConfig, seconds: float | None, exc: BaseException | None) -> None:
+        if exc is not None:
+            log.error("compose %s failed: %s", c.name, exc, exc_info=exc)
+            status[c.name] = f"failed ({exc})"
+        else:
+            status[c.name] = f"ran ({seconds:.0f} s)"
+            ok.add(c.name)
+
+    n = resources.auto_jobs(len(plan.selected), _grid_pixels(plan, preview) * COMPOSE_BYTES_PER_PIXEL, jobs)
+    waiting = list(plan.selected)  # dependency order
+    if n <= 1:
+        for c in waiting:
+            if start_or_settle(c):
+                try:
+                    finish(c, _render(c, target, preview, c.name in linear_needed), None)
+                except Exception as exc:  # report and carry on with other configs
+                    finish(c, None, exc)
+    else:
+        log.info("Composing up to %d configs at a time", n)
+        with resources.executor(n) as pool:
+            running: dict = {}
+            while waiting or running:
+                for c in list(waiting):
+                    if len(running) >= n:
+                        break
+                    if deps[c.name] - set(status):  # a dependency is still pending
+                        continue
+                    waiting.remove(c)
+                    if start_or_settle(c):
+                        running[pool.submit(_render, c, target, preview, c.name in linear_needed)] = c
+                if not running:
+                    continue
+                done, _ = resources.wait_first(running)
+                for f in done:
+                    c = running.pop(f)
+                    exc = f.exception()
+                    finish(c, None if exc else f.result(), exc)
+    return [(f"compose {c.name}", status[c.name]) for c in plan.selected]
 
 
 def check_status(plan: Plan, preview=None) -> list[tuple[str, str]]:

@@ -43,7 +43,21 @@ Aligned layers: 1.9 GB on disk (lossless compressed float32), vs ~17 GB uncompre
 
 Before bounding-box reprojection, alignment ran at ~4 min per layer over the full grid.
 
-## Follow-ups
+## Memory and parallelism rework
 
-- Peak memory is high (37 GB align, 31 GB compose). A 16–24 GB machine would swap. Candidates:
-  compose in row strips; avoid full-grid float32 temporaries in align.
+Aligned layers became cutouts (format 2); align reprojects in strips; compose works on planar
+float32, blends in threaded row strips, stretches strip-wise to 8-bit; linear composites are
+written on a background thread with gzip level 1 (bit-identical data, ~6% larger, 3.4× faster).
+Peak memory is summed over all worker processes (sampled every 2 s).
+
+| Step | Before | After, `-j 1` | After, default jobs |
+|---|---|---|---|
+| align, 14 layers | 1410 s, 36.8 GB | 586 s, 11.5 GB | 192 s, 26.8 GB (4 at a time) |
+| compose, 4 configs | 542 s, 30.7 GB | 118 s, 10.9 GB | 88 s, 19.4 GB (2 at a time) |
+
+Output unchanged: brown 0.04%, grey 4.6%, median saturation 0.36. Default job counts come from
+a per-job memory estimate and 60% of RAM, so a 16 GB machine runs one job at a time.
+
+Cutout sizes show why the NGC628 mosaic is 14062 × 22406: the `c1019` MIRI products are a
+combined mosaic of several pointings spanning 97% of the grid (18% covered); the NIRCam data
+covers 22% of it. The rendered images are therefore mostly empty below the galaxy.

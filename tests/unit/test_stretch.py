@@ -59,3 +59,21 @@ def test_black_point_hides_faint_and_keeps_hue():
     bright = out.max(axis=2) > 0.01
     ratios = out[bright] / out[bright].max(axis=1, keepdims=True)
     np.testing.assert_allclose(ratios, np.broadcast_to(colour / colour.max(), ratios.shape), atol=1e-5)
+
+
+@pytest.mark.parametrize("flip", [True, False])
+def test_display_uint8_matches_lupton(flip, monkeypatch):
+    from jwstcomp import stretch
+    monkeypatch.setattr(stretch, "DISPLAY_STRIP_ROWS", 7)  # many strips, odd sizes
+    rng = np.random.default_rng(3)
+    rgb = (rng.random((50, 40, 3)) ** 3).astype(np.float32)
+    rgb[0, 0] = np.nan
+    fp = np.ones((50, 40), bool); fp[:5] = False
+    expected = stretch.lupton_asinh(rgb, fp, 0.1, 99, 10)
+    expected = np.round(expected * 255).astype(np.uint8)
+    if flip:
+        expected = expected[::-1]
+    for threads in (1, 4):
+        planar = np.ascontiguousarray(np.moveaxis(rgb, 2, 0))
+        got = stretch.display_uint8(planar, fp, 0.1, 99, 10, flip=flip, threads=threads)
+        assert np.abs(got.astype(int) - expected.astype(int)).max() <= 1

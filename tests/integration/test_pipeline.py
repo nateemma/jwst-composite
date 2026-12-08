@@ -3,6 +3,7 @@
 import os
 import time
 
+import numpy as np
 import pytest
 from PIL import Image
 
@@ -100,9 +101,10 @@ def test_interrupted_render_leaves_no_output(synthetic_target, monkeypatch):
         raise RuntimeError("interrupted")
 
     monkeypatch.setattr(compose.Image.Image, "save", boom)
-    assert run(synthetic_target, "--steps", "compose") == 1
+    # -j 1: render in this process, where the patch applies
+    assert run(synthetic_target, "--steps", "compose", "-j", "1") == 1
     assert not list(synthetic_target.glob("*.png"))
-    assert not list(synthetic_target.glob(".*.tmp"))
+    assert not list(synthetic_target.rglob(".*.tmp"))
 
 
 def test_all_flag_and_check(synthetic_target, monkeypatch, capsys):
@@ -118,3 +120,34 @@ def test_cli_rejects_bad_arguments(synthetic_target):
         run(synthetic_target, "--steps", "bogus")
     with pytest.raises(SystemExit):
         run(synthetic_target, "--preview", "1")
+
+
+def test_failed_dependency_skips_dependants(synthetic_target, monkeypatch):
+    run(synthetic_target, "--steps", "align,configs")
+    from jwstcomp import compose
+    real = compose.render
+
+    def fail_nircam(c, *a, **k):
+        if c.name == "nircam":
+            raise RuntimeError("boom")
+        return real(c, *a, **k)
+
+    monkeypatch.setattr(compose, "render", fail_nircam)
+    plan = pipeline.prepare(synthetic_target)
+    status = dict(pipeline.run(plan, ("compose",), jobs=1))
+    assert status["compose nircam"].startswith("failed")
+    assert status["compose background"] == "skipped (nircam not available)"
+    assert status["compose SYNTH_full_01"] == "skipped (background not available)"
+    assert status["compose composite"].startswith("ran")
+
+
+def test_parallel_and_serial_give_identical_images(synthetic_target, tmp_path):
+    import shutil
+    other = tmp_path / "copy" / synthetic_target.name
+    shutil.copytree(synthetic_target, other)
+    assert run(synthetic_target, "-j", "1") == 0
+    assert run(other, "-j", "4") == 0
+    for png in sorted(synthetic_target.glob("*.png")):
+        a = np.asarray(Image.open(png))
+        b = np.asarray(Image.open(other / png.name))
+        np.testing.assert_array_equal(a, b)

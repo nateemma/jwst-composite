@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import numpy as np
+import pytest
 import yaml
 from astropy.wcs import WCS
 from PIL import Image
@@ -79,3 +80,25 @@ def test_no_renormalisation_between_layers(tmp_path):
     r1, _, _ = layers.read_composite(layers.composite_path(target, "one"))
     r2, _, _ = layers.read_composite(layers.composite_path(target, "two"))
     np.testing.assert_allclose(r1, r2)
+
+
+@pytest.mark.parametrize("mode", ["add", "screen", "normal", "lighten", "multiply", "overlay"])
+def test_first_composite_layer_any_mode_matches_blending_onto_black(tmp_path, mode):
+    """The in-place first-layer shortcut gives exactly what blending onto zeros gives."""
+    import numpy as np
+    from jwstcomp import blend
+    stems = ["f200w", "f444w"]
+    target = _make_target(tmp_path, stems)
+    src = _configs(target, stems, {"name": "src", "layers": [{"file": s} for s in stems]})
+    compose.render(src, target)
+    cube, _, _ = layers.read_composite(layers.composite_path(target, "src"))
+    cfg = _configs(target, stems, {"name": "x", "layers": [{"file": "f200w"}]})
+    cfg, errs = config.parse_config({"name": "x", "layers": [{"file": "src", "blend": mode, "opacity": 0.7}]},
+                                    target / "x.yaml", set(stems), {"src"}, {s: FILTERS[s.upper()] for s in stems})
+    assert not errs
+    compose.render(cfg, target)
+    got, _, _ = layers.read_composite(layers.composite_path(target, "x"))
+    expected = blend.apply_layer(np.zeros_like(cube), cube, np.full(cube.shape[:2], 0.7, np.float32), mode)
+    lum = expected.mean(axis=2)
+    white = np.percentile(lum[lum > 0], 99.8) if (lum > 0).any() else 1.0
+    np.testing.assert_allclose(got, expected / white, rtol=1e-5, atol=1e-7)

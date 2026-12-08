@@ -40,17 +40,23 @@ are read on demand (`read_data(exposure) -> (ndarray float32, WCS)`), never cach
 
 ## AlignedLayer (`layers.py`)
 
-Stored as `<target>/aligned/<stem>.fits`.
+Stored as `<target>/aligned/<stem>.fits` (format 2). Only the part of the mosaic the exposure
+covers is stored: MIRI fields are often a few percent of a NIRCam mosaic.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `data` | float32 (ny, nx) | Linear 0–1; NaN outside footprint. |
-| `mask` | uint8 (ny, nx) \| None | 0–255 soft-edged binary segmentation mask. |
+| `data` | float32 (ny, nx) | Cutout of the mosaic. Linear 0–1; NaN outside footprint. |
+| `mask` | uint8 (ny, nx) \| None | Same cutout. 0–255 soft-edged binary segmentation mask. |
+| `origin` | (y, x) | Mosaic pixel of the cutout's first pixel (`ORIGINY`, `ORIGINX`). |
+| `grid_shape` | (ny, nx) | Whole mosaic size (`GRIDNY`, `GRIDNX`). |
+| `wcs` | WCS | Of the cutout; `grid_wcs` gives the mosaic's. |
 | `filter` | Filter | |
 | `clip` | (lo, hi) | Original data units. |
 | `fingerprint` | str | Must equal the current MosaicGrid fingerprint to count as up to date. |
 
-Derived: `footprint = isfinite(data)`.
+Derived: `footprint = isfinite(data)`, `box` (mosaic slices), `full_data()` / `full_mask()`.
+Previews (`shrink(n)`) average n×n blocks of the *mosaic* grid so blocks line up across layers;
+they are cached in `aligned/preview<N>/`.
 
 ## CompositeConfig and LayerSpec (`config.py`, frozen)
 

@@ -11,6 +11,7 @@ from collections.abc import Callable
 import numpy as np
 
 from jwstcomp.colour import luminance
+from jwstcomp.stretch import percentile_or, sample_positive
 
 BlendFn = Callable[[np.ndarray, np.ndarray], np.ndarray]
 
@@ -44,24 +45,33 @@ BLEND_MODES: dict[str, BlendFn] = {
 
 
 def apply_layer(base: np.ndarray, layer: np.ndarray, alpha: np.ndarray, mode: str) -> np.ndarray:
-    """Blend ``layer`` onto ``base`` (both (H, W, 3)) with per-pixel ``alpha`` (H, W).
+    """Blend ``layer`` onto ``base`` with per-pixel ``alpha``.
 
-    Modifies and returns ``base``.
+    ``base`` and ``layer`` are (H, W, 3) with ``alpha`` (H, W), or all three are (H, W)
+    (one channel at a time). Modifies and returns ``base``.
     """
     fn = BLEND_MODES[mode]
     blended = fn(base, layer)
     if np.shares_memory(blended, layer) or np.shares_memory(blended, base):
         blended = blended.copy()  # never modify the caller's layer in place
     blended -= base
-    blended *= alpha[..., None]
+    blended *= alpha if alpha.ndim == base.ndim else alpha[..., None]
     base += blended
     return base
 
 
+def gate_scale(base_lum: np.ndarray) -> float:
+    """The base luminance that counts as full brightness for gating (99.5th percentile)."""
+    return float(percentile_or(sample_positive(base_lum), 99.5, 1.0)) or 1.0
+
+
+def gate_from_luminance(base_lum: np.ndarray, layer_level: np.ndarray, threshold: float,
+                        scale: float) -> np.ndarray:
+    return (base_lum > threshold * scale) & (layer_level > threshold)
+
+
 def gate_mask(base: np.ndarray, layer_level: np.ndarray, threshold: float) -> np.ndarray:
     """Where both the base (normalised by its 99.5th percentile luminance) and the layer
-    level (0–1) exceed ``threshold``."""
+    level (0–1) exceed ``threshold``. ``base`` is (H, W, 3)."""
     lum = luminance(base)
-    positive = lum[lum > 0]
-    scale = float(np.percentile(positive, 99.5)) if positive.size else 1.0
-    return (lum / (scale or 1.0) > threshold) & (layer_level > threshold)
+    return gate_from_luminance(lum, layer_level, threshold, gate_scale(lum))

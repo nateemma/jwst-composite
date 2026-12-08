@@ -18,7 +18,7 @@ def test_exposures_found_with_filters_from_header(synthetic_target):
 def test_align_produces_one_shared_grid(synthetic_target):
     assert align.align_target(synthetic_target).startswith("ran")
     aligned = _aligned(synthetic_target)
-    shapes = {a.data.shape for a in aligned.values()}
+    shapes = {tuple(a.grid_shape) for a in aligned.values()}
     assert len(shapes) == 1  # FR-011
     for a in aligned.values():
         finite = a.data[np.isfinite(a.data)]
@@ -85,7 +85,7 @@ def test_all_layers_keep_filter_hue_where_alone(synthetic_target):
     render_one(synthetic_target, "config_all.yaml")
     image, _, _ = layers.read_composite(layers.composite_path(synthetic_target, "all"))
     aligned = _aligned(synthetic_target)
-    fps = {a.filter.name: np.isfinite(a.data) for a in aligned.values()}
+    fps = {a.filter.name: np.isfinite(a.full_data()) for a in aligned.values()}
     visible = image.max(axis=2) > 1e-4
     checked = 0
     for name, fp in fps.items():
@@ -141,7 +141,7 @@ def test_chain_from_linear_composites_matches_direct_render(synthetic_target):
     np.testing.assert_allclose(nir, direct, rtol=1e-6)  # stored composite == recomputed
 
     full, fp, _ = layers.read_composite(layers.composite_path(synthetic_target, "full"))
-    miri_fp = np.isfinite(_aligned(synthetic_target)[miri[0].stem].data)
+    miri_fp = np.isfinite(_aligned(synthetic_target)[miri[0].stem].full_data())
     outside = fp & ~miri_fp
     # where MIRI adds nothing, the full image is the NIRCam composite (up to one global scale)
     ratio = full[outside].sum() / nir[outside].sum()

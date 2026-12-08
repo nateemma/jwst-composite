@@ -174,9 +174,18 @@ sky orientation.
 
 ## R11. Memory
 
-**Decision**: Compose works on whole images in float32 and loads one layer at a time. Peak for
-NGC628 is about accumulator (3.8 GB) + colourised layer (3.8 GB) + temporaries ≈ 10–12 GB,
-well within 64 GB. A `--preview N` option block-averages every layer by N on load (e.g. N = 8 gives
+**Decision** (revised after measuring NGC628: 37 GB align, 31 GB compose):
+
+- Aligned layers are cutouts (format 2), so align, disk and compose scale with each exposure's
+  coverage, not the whole mosaic.
+- Align reprojects in strips of 1024 mosaic rows straight into float32 output
+  (`output_array`), with `roundtrip_coords=False` (identical output for these fields, half the time).
+- Compose keeps the image as three float32 planes, blends one channel at a time and only inside
+  each layer's cutout, and stretches straight to 8-bit (`stretch.display_uint8`). Percentile
+  statistics use a fixed-stride sample of ≤ 4 M pixels.
+- Exposures are aligned, and independent configs composed, in parallel worker processes. The
+  number (`--jobs`) defaults to the most that fit in 60% of RAM by a per-job estimate, capped
+  by CPU cores, so the same command is safe on a 16 GB machine and fast on 64 GB. A `--preview N` option block-averages every layer by N on load (e.g. N = 8 gives
 a 1758 × 2800 image in seconds) and writes `<name>_preview.png`.
 
 ## R12. Packaging, CLI, logging, tests
