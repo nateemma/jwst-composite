@@ -32,7 +32,9 @@ print("ok")
 
 
 def test_modules_list_is_complete():
-    assert {"jwstcomp.align", "jwstcomp.cli", "jwstcomp.compose", "jwstcomp.config"} <= set(MODULES)
+    assert {"jwstcomp.align", "jwstcomp.cli", "jwstcomp.compose", "jwstcomp.merge", "jwstcomp.lrgb",
+            "jwstcomp.settings"} <= set(MODULES)
+    assert not {"jwstcomp.config", "jwstcomp.blend", "jwstcomp.masks"} & set(MODULES)
 
 
 def test_import_has_no_side_effects(tmp_path):

@@ -25,19 +25,16 @@ def _parser() -> argparse.ArgumentParser:
 
     r = sub.add_parser("run", help="run pipeline steps")
     targets(r)
-    r.add_argument("--steps", default="align,configs,compose",
-                   help="comma-separated subset of align,configs,compose (default: all)")
-    r.add_argument("--config", action="append", dest="configs", metavar="NAME",
-                   help="compose only this config (file name or output name); repeatable")
-    r.add_argument("--force", action="store_true",
-                   help="re-run steps even if up to date; overwrite generated configs")
+    r.add_argument("--steps", default="align,merge,compose",
+                   help="comma-separated subset of align,merge,compose (default: all)")
+    r.add_argument("--force", action="store_true", help="re-run steps even if up to date")
     r.add_argument("--preview", type=int, metavar="N",
-                   help="compose from layers block-averaged by N (≥ 2)")
+                   help="merge and compose from layers block-averaged by N (≥ 2)")
     r.add_argument("-j", "--jobs", type=int, metavar="N",
-                   help="exposures to align / configs to compose at once "
+                   help="exposures to align / filters to merge at once "
                         "(default: as many as CPU cores and memory allow)")
 
-    c = sub.add_parser("check", help="validate configs and report what is out of date")
+    c = sub.add_parser("check", help="validate settings and report what is out of date")
     targets(c)
 
     f = sub.add_parser("filters", help="print the filter table, or a target's palette")
@@ -73,7 +70,7 @@ def _targets(args, parser) -> list[Path]:
 
 
 def _print_errors(errors: list[str]) -> None:
-    print("Config errors (nothing was changed):", file=sys.stderr)
+    print("Settings errors (nothing was changed):", file=sys.stderr)
     for e in errors:
         print(f"  ✗ {e}", file=sys.stderr)
 
@@ -86,13 +83,19 @@ def cmd_filters(target: Path | None = None) -> int:
     from jwstcomp.filters import FILTERS
 
     if target is not None:
-        from jwstcomp import fitsio
+        from jwstcomp import fitsio, settings
         from jwstcomp.palette import Palette
 
-        present = [e.filter for e in fitsio.find_exposures(target)]
-        if not present:
+        exposures = fitsio.find_exposures(target)
+        if not exposures:
             print(f"{target}: no *_i2d.fits files", file=sys.stderr)
             return EXIT_INVALID
+        try:
+            s = settings.load(target, exposures)
+        except settings.SettingsError as exc:
+            _print_errors(exc.errors)
+            return EXIT_INVALID
+        present = [g.filter for g in settings.filter_groups(exposures, s)]
         rank, table = Palette.for_filters(present, "rank"), Palette.for_filters(present, "table")
         print(f"{target}: {len(rank.filters)} filters, shortest → longest")
         print(f"{'filter':8} {'instrument':10} {'pivot':>7}  {'rank (default)':20}  table")
@@ -109,9 +112,12 @@ def cmd_filters(target: Path | None = None) -> int:
 
 def cmd_run(args, parser) -> int:
     from jwstcomp import pipeline
-    from jwstcomp.config import ConfigError
+    from jwstcomp.settings import SettingsError
 
     steps = tuple(s.strip() for s in args.steps.split(",") if s.strip())
+    for s in steps:
+        if s in pipeline.REMOVED_STEPS:
+            parser.error(f"--steps: '{s}' was removed: {pipeline.REMOVED_STEPS[s]}")
     bad = [s for s in steps if s not in pipeline.STEPS]
     if bad or not steps:
         parser.error(f"--steps: unknown step(s) {bad}; choose from {', '.join(pipeline.STEPS)}")
@@ -122,8 +128,8 @@ def cmd_run(args, parser) -> int:
     plans, errors = [], []
     for t in targets:
         try:
-            plans.append(pipeline.prepare(t, steps, args.configs, args.force))
-        except ConfigError as exc:
+            plans.append(pipeline.prepare(t))
+        except SettingsError as exc:
             errors.extend(exc.errors)
     if errors:
         _print_errors(errors)
@@ -142,7 +148,7 @@ def cmd_run(args, parser) -> int:
 
 def cmd_check(args, parser) -> int:
     from jwstcomp import pipeline
-    from jwstcomp.config import ConfigError
+    from jwstcomp.settings import SettingsError
 
     targets = _targets(args, parser)
     invalid = False
@@ -150,7 +156,7 @@ def cmd_check(args, parser) -> int:
         print(f"== {t}")
         try:
             plan = pipeline.prepare(t)
-        except ConfigError as exc:
+        except SettingsError as exc:
             invalid = True
             for e in exc.errors:
                 print(f"  ✗ {e}")

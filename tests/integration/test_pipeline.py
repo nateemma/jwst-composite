@@ -1,4 +1,4 @@
-"""User Story 3: one command, incremental runs, safe configs (acceptance scenarios 1–6)."""
+"""The fixed flow from the command line: incremental runs, settings, safety."""
 
 import os
 import time
@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from jwstcomp import cli, layers, pipeline
+from jwstcomp import cli, layers, merge, pipeline
 
 
 def run(*args):
@@ -18,127 +18,151 @@ def mtimes(target):
     return {p: p.stat().st_mtime_ns for p in target.rglob("*") if p.is_file()}
 
 
-def bump(path):
-    t = time.time() + 5
-    os.utime(path, (t, t))
+def changed_names(before, after):
+    return {(p.parent.name, p.name) for p in after if after[p] != before.get(p)}
+
+
+def settings_file(target, text):
+    path = target / "jwstcomp.yaml"
+    path.write_text(text)
+    return path
 
 
 def test_full_run_then_noop(synthetic_target):
     assert run(synthetic_target) == 0
-    for name in ("nircam", "composite", "background", "SYNTH_full_01"):
-        assert (synthetic_target / f"{name}.png").exists(), name
+    assert (synthetic_target / "background.png").exists()
+    assert (synthetic_target / "composite.png").exists()
+    assert merge.merged_path(synthetic_target, "F1130W").exists()
+    assert not list(synthetic_target.glob("*.yaml"))  # nothing to configure, nothing written
     before = mtimes(synthetic_target)
     t0 = time.monotonic()
     assert run(synthetic_target) == 0
-    assert time.monotonic() - t0 < 10  # SC-004
-    assert mtimes(synthetic_target) == before  # nothing recomputed or rewritten
+    assert time.monotonic() - t0 < 10
+    assert mtimes(synthetic_target) == before  # every step up to date
 
 
-def test_config_edit_rerenders_only_dependants(synthetic_target):
+def test_check_reports_steps(synthetic_target, capsys):
+    assert cli.main(["check", str(synthetic_target)]) == 0
+    out = capsys.readouterr().out
+    assert "align: out of date" in out and "compose: out of date" in out
+    run(synthetic_target)
+    assert cli.main(["check", str(synthetic_target)]) == 0
+    out = capsys.readouterr().out
+    assert "align: up-to-date" in out and "merge: up-to-date" in out and "compose: up-to-date" in out
+
+
+def test_weight_change_reruns_compose_only(synthetic_target):
     run(synthetic_target)
     before = mtimes(synthetic_target)
-    bump(synthetic_target / "config_background.yaml")
+    settings_file(synthetic_target, "filter_weight: {F200W: 0.5}\n")
+    assert run(synthetic_target) == 0
+    names = changed_names(before, mtimes(synthetic_target))
+    assert ("SYNTH", "composite.png") in names and ("SYNTH", "background.png") in names
+    assert not any(parent in ("aligned", "merged") for parent, _ in names)
+
+
+def test_weight_halves_background_contribution(synthetic_target):
+    from jwstcomp import compose, fitsio, settings
+    run(synthetic_target, "--steps", "align,merge")
+    exps = fitsio.find_exposures(synthetic_target)
+    s1 = settings.parse({"crop": "none"}, exps)
+    s2 = settings.parse({"crop": "none", "filter_weight": {"F200W": 0.5, "F444W": 0.5}}, exps)
+    g1, g2 = settings.filter_groups(exps, s1), settings.filter_groups(exps, s2)
+    frame = compose.frame_for(synthetic_target, g1, "none")
+    pal = settings.palette(g1, s1)
+    a1 = np.zeros((3, *frame.shape), np.float32)
+    a2 = np.zeros_like(a1)
+    fp = np.zeros(frame.shape, bool)
+    compose._accumulate(a1, fp, compose.background_groups(g1), synthetic_target, None, frame, pal)
+    compose._accumulate(a2, fp, compose.background_groups(g2), synthetic_target, None, frame, pal)
+    np.testing.assert_allclose(a2, a1 * 0.5, rtol=1e-6)
+
+
+def test_exclusion_rebuilds_that_filter_and_compose_not_align(synthetic_target):
     run(synthetic_target)
-    after = mtimes(synthetic_target)
-    changed = {p.name for p in after if after[p] != before.get(p)}
-    assert "background.png" in changed and "SYNTH_full_01.png" in changed
-    assert "nircam.png" not in changed and "composite.png" not in changed
-    assert not any(p.parent.name == "aligned" for p in after if after[p] != before.get(p))
+    before = mtimes(synthetic_target)
+    settings_file(synthetic_target, "exclude: [jw09999-o003_t002_miri_f1130w]\n")
+    assert run(synthetic_target) == 0
+    names = changed_names(before, mtimes(synthetic_target))
+    assert ("merged", "F1130W.fits") in names
+    assert ("merged", "F200W.fits") not in names
+    assert ("SYNTH", "composite.png") in names
+    assert not any(parent == "aligned" for parent, _ in names)
+    merged = layers.read_layer(merge.merged_path(synthetic_target, "F1130W")).full_data()
+    only = layers.read_layer(layers.aligned_path(synthetic_target, "jw09999-o002_t001_miri_f1130w")).full_data()
+    np.testing.assert_allclose(merged, only, rtol=1e-6, equal_nan=True)
 
 
-def test_generated_configs_not_overwritten(synthetic_target):
-    run(synthetic_target, "--steps", "configs")
-    cfg = synthetic_target / "config_background.yaml"
-    cfg.write_text(cfg.read_text().replace("opacity: 0.4", "opacity: 0.3"))
-    run(synthetic_target, "--steps", "configs")
-    assert "opacity: 0.3" in cfg.read_text()
-    run(synthetic_target, "--steps", "configs", "--force")
-    assert "opacity: 0.3" not in cfg.read_text()
+def test_invalid_settings_abort_before_any_work(synthetic_target, capsys):
+    path = settings_file(synthetic_target, "exclude: [nope]\ncolour_strenght: 2\n")
+    text = path.read_text()
+    t0 = time.monotonic()
+    assert run(synthetic_target) == 2
+    assert time.monotonic() - t0 < 5
+    err = capsys.readouterr().err
+    assert "'nope' is not a file or filter" in err and "colour_strenght" in err
+    assert not (synthetic_target / "aligned").exists()
+    assert path.read_text() == text
+
+
+def test_legacy_configs_ignored_with_warning_and_untouched(synthetic_target):
+    cfg = synthetic_target / "config.yaml"
+    cfg.write_text("name: old\nlayers:\n- {file: x}\n")
+    text = cfg.read_text()
+    plan = pipeline.prepare(synthetic_target)
+    assert len(plan.warnings) == 1 and "config.yaml" in plan.warnings[0]
+    assert run(synthetic_target) == 0
+    assert cfg.read_text() == text
+    assert not (synthetic_target / "old.png").exists()
 
 
 def test_steps_subset(synthetic_target):
-    assert run(synthetic_target, "--steps", "configs") == 0
-    assert not (synthetic_target / "aligned").exists()
+    assert run(synthetic_target, "--steps", "merge,compose") == 0  # nothing aligned: skipped
     assert not list(synthetic_target.glob("*.png"))
-    assert run(synthetic_target, "--steps", "compose") == 0  # nothing aligned yet: skipped
+    assert run(synthetic_target, "--steps", "align") == 0
+    assert not (synthetic_target / "aligned" / "merged").exists()
+    assert run(synthetic_target, "--steps", "compose") == 0  # nothing merged: skipped
     assert not list(synthetic_target.glob("*.png"))
-
-
-def test_invalid_config_aborts_before_any_work(synthetic_target, capsys):
-    (synthetic_target / "config_bad.yaml").write_text(
-        "name: bad\nlayers:\n- {file: nircam.png, blend: scren}\n")
-    t0 = time.monotonic()
-    assert run(synthetic_target) == 2
-    assert time.monotonic() - t0 < 5  # SC-006
-    err = capsys.readouterr().err
-    assert "scren" in err and "layer 1" in err and "screen" in err
-    assert not (synthetic_target / "aligned").exists()
-    assert not (synthetic_target / "config_nircam.yaml").exists()  # nothing written
-
-
-def test_select_config_includes_dependencies(synthetic_target):
-    run(synthetic_target, "--steps", "align,configs")
-    assert run(synthetic_target, "--steps", "compose", "--config", "config.yaml") == 0
-    names = {p.name for p in synthetic_target.glob("*.png")}
-    assert names == {"nircam.png", "background.png", "SYNTH_full_01.png"}
+    assert run(synthetic_target, "--steps", "merge,compose") == 0
+    assert (synthetic_target / "composite.png").exists()
 
 
 def test_preview_outputs(synthetic_target):
     assert run(synthetic_target, "--preview", "2") == 0
-    full = synthetic_target / "SYNTH_full_01_preview.png"
-    assert full.exists()
-    assert layers.composite_path(synthetic_target, "background", 2).exists()
-    assert not (synthetic_target / "SYNTH_full_01.png").exists()
-    with Image.open(full) as im:
+    png = synthetic_target / "composite_preview.png"
+    assert png.exists() and (synthetic_target / "background_preview.png").exists()
+    assert merge.merged_path(synthetic_target, "F1130W", 2).exists()
+    assert not (synthetic_target / "composite.png").exists()
+    with Image.open(png) as im:
         assert im.width < 40
 
 
-def test_interrupted_render_leaves_no_output(synthetic_target, monkeypatch):
-    run(synthetic_target, "--steps", "align,configs")
+def test_interrupted_render_leaves_no_composite(synthetic_target, monkeypatch):
+    run(synthetic_target, "--steps", "align,merge")
     from jwstcomp import compose
 
     def boom(*a, **k):
         raise RuntimeError("interrupted")
 
     monkeypatch.setattr(compose.Image.Image, "save", boom)
-    # -j 1: render in this process, where the patch applies
-    assert run(synthetic_target, "--steps", "compose", "-j", "1") == 1
+    assert run(synthetic_target, "--steps", "compose") == 1
     assert not list(synthetic_target.glob("*.png"))
     assert not list(synthetic_target.rglob(".*.tmp"))
+    monkeypatch.undo()
+    plan = pipeline.prepare(synthetic_target)
+    assert dict(pipeline.run(plan, ("compose",)))["compose"].startswith("ran")  # not up to date
 
 
-def test_all_flag_and_check(synthetic_target, monkeypatch, capsys):
+def test_all_flag(synthetic_target, monkeypatch):
     monkeypatch.chdir(synthetic_target.parent)
     assert pipeline.discover_targets() == [synthetic_target.relative_to(synthetic_target.parent)]
-    assert cli.main(["check", "--all"]) == 0
-    out = capsys.readouterr().out
-    assert "align: out of date" in out and "would write" in out
 
 
-def test_cli_rejects_bad_arguments(synthetic_target):
-    with pytest.raises(SystemExit):
-        run(synthetic_target, "--steps", "bogus")
-    with pytest.raises(SystemExit):
-        run(synthetic_target, "--preview", "1")
-
-
-def test_failed_dependency_skips_dependants(synthetic_target, monkeypatch):
-    run(synthetic_target, "--steps", "align,configs")
-    from jwstcomp import compose
-    real = compose.render
-
-    def fail_nircam(c, *a, **k):
-        if c.name == "nircam":
-            raise RuntimeError("boom")
-        return real(c, *a, **k)
-
-    monkeypatch.setattr(compose, "render", fail_nircam)
-    plan = pipeline.prepare(synthetic_target)
-    status = dict(pipeline.run(plan, ("compose",), jobs=1))
-    assert status["compose nircam"].startswith("failed")
-    assert status["compose background"] == "skipped (nircam not available)"
-    assert status["compose SYNTH_full_01"] == "skipped (background not available)"
-    assert status["compose composite"].startswith("ran")
+def test_cli_rejects_removed_and_bad_arguments(synthetic_target, capsys):
+    for args in (("--steps", "bogus"), ("--preview", "1"), ("--config", "x"), ("--steps", "configs")):
+        with pytest.raises(SystemExit):
+            run(synthetic_target, *args)
+    assert "jwstcomp.yaml" in capsys.readouterr().err  # the 'configs' step names its replacement
 
 
 def test_parallel_and_serial_give_identical_images(synthetic_target, tmp_path):
@@ -148,15 +172,16 @@ def test_parallel_and_serial_give_identical_images(synthetic_target, tmp_path):
     assert run(synthetic_target, "-j", "1") == 0
     assert run(other, "-j", "4") == 0
     for png in sorted(synthetic_target.glob("*.png")):
-        a = np.asarray(Image.open(png))
-        b = np.asarray(Image.open(other / png.name))
-        np.testing.assert_array_equal(a, b)
+        np.testing.assert_array_equal(np.asarray(Image.open(png)), np.asarray(Image.open(other / png.name)))
 
 
-def test_filters_command_shows_target_palette(synthetic_target, capsys):
+def test_filters_command_shows_target_palette_after_exclusions(synthetic_target, capsys):
     assert cli.main(["filters", str(synthetic_target)]) == 0
-    out = capsys.readouterr().out
-    lines = [l for l in out.splitlines() if l.startswith("F")]
-    assert [l.split()[0] for l in lines] == ["F200W", "F444W", "F1130W"]  # by wavelength
+    lines = [l for l in capsys.readouterr().out.splitlines() if l.startswith("F")]
+    assert [l.split()[0] for l in lines] == ["F200W", "F444W", "F1130W"]
     assert "(0.15, 0.15, 1.00)" in lines[0] and "(1.00, 0.15, 0.15)" in lines[-1]  # blue → red
+    settings_file(synthetic_target, "exclude: [F444W]\n")
+    assert cli.main(["filters", str(synthetic_target)]) == 0
+    lines = [l for l in capsys.readouterr().out.splitlines() if l.startswith("F")]
+    assert [l.split()[0] for l in lines] == ["F200W", "F1130W"]
     assert cli.main(["filters", str(synthetic_target / "nope")]) == 2

@@ -1,7 +1,7 @@
 """Reproject every exposure of a target onto one shared mosaic grid.
 
-Output: ``<target>/aligned/<stem>.fits`` per exposure, linear 0–1 float32 data plus a binary
-(feathered) segmentation mask. See research.md R3–R6.
+Output: ``<target>/aligned/<stem>.fits`` per exposure, linear 0–1 float32 data. See
+specs/001-pipeline-rework/research.md R3–R6; segmentation masks were dropped in 002.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from reproject import reproject_interp
 from reproject.mosaicking import find_optimal_celestial_wcs
 from scipy import ndimage
 
-from jwstcomp import fields, fitsio, layers, masks, resources
+from jwstcomp import fields, fitsio, layers, resources
 from jwstcomp.fitsio import Exposure
 from jwstcomp.layers import AlignedLayer
 from jwstcomp.stretch import clip_scale
@@ -28,7 +28,6 @@ from jwstcomp.stretch import clip_scale
 log = logging.getLogger(__name__)
 
 CLIP_PERCENTILES = (0.5, 99.5)
-FEATHER_PIXELS = 2.0
 # Enclosed NaN regions up to this many mosaic pixels are saturated cores (filled white);
 # larger ones are coverage gaps (left empty).
 MAX_HOLE_PIXELS = 10_000
@@ -46,14 +45,11 @@ class MosaicGrid:
 def compute_fingerprint(exposures: list[Exposure]) -> str:
     """Identify the inputs and options that determine the aligned output."""
     h = hashlib.sha256()
-    h.update(f"format={layers.FORMAT_VERSION};feather={FEATHER_PIXELS};"
-             f"clip={CLIP_PERCENTILES};holes={MAX_HOLE_PIXELS};roundtrip=0;"
-             f"field={fields.MIRI_FIELD_APERTURE};rim={masks.RIM_WIDTH},{masks.RIM_FRACTION}".encode())
+    h.update(f"format={layers.FORMAT_VERSION};clip={CLIP_PERCENTILES};holes={MAX_HOLE_PIXELS};"
+             f"roundtrip=0;field={fields.MIRI_FIELD_APERTURE}".encode())
     for e in exposures:
-        for p in (e.path, e.segm_path):
-            if p is not None:
-                st = p.stat()
-                h.update(f"{p.name}:{st.st_size}:{int(st.st_mtime)};".encode())
+        st = e.path.stat()
+        h.update(f"{e.path.name}:{st.st_size}:{int(st.st_mtime)};".encode())
     return h.hexdigest()
 
 
@@ -140,11 +136,6 @@ def _bbox(shape: tuple[int, int], wcs: WCS, grid: MosaicGrid) -> tuple[slice, sl
 STRIP_ROWS = 1024  # reproject this many mosaic rows at a time (bounds temporary memory)
 
 
-def _union(a: tuple[slice, slice], b: tuple[slice, slice]) -> tuple[slice, slice]:
-    return (slice(min(a[0].start, b[0].start), max(a[0].stop, b[0].stop)),
-            slice(min(a[1].start, b[1].start), max(a[1].stop, b[1].stop)))
-
-
 def _pad(box: tuple[slice, slice], pad: int, shape: tuple[int, int]) -> tuple[slice, slice]:
     return (slice(max(box[0].start - pad, 0), min(box[0].stop + pad, shape[0])),
             slice(max(box[1].start - pad, 0), min(box[1].stop + pad, shape[1])))
@@ -172,40 +163,21 @@ def _reproject_strips(data, wcs, grid: MosaicGrid, box, order: str) -> tuple[np.
 
 
 def align_exposure(e: Exposure, grid: MosaicGrid, clip: tuple[float, float]) -> AlignedLayer:
-    """Reproject one exposure (and its segmentation map) onto the part of the mosaic it
-    covers. Memory scales with that area, not with the whole mosaic."""
+    """Reproject one exposure onto the part of the mosaic it covers. Memory scales with that
+    area, not with the whole mosaic."""
     data, wcs = fitsio.read_data(e.path)
     fill_holes(data, clip[1])  # saturated cores → brightest value → 1 after scaling
     field = fields.imager_field(e.path, data.shape, wcs)
     if field is not None:  # MIRI: drop coronagraph windows (not sky)
         data[~field] = np.nan
-    box = _bbox(data.shape, wcs, grid)
-    labels = lwcs = None
-    if e.segm_path is not None:
-        labels, lwcs = fitsio.read_data(e.segm_path)
-        same_grid = labels.shape == data.shape
-        if field is not None:
-            lfield = field if same_grid else fields.imager_field(e.path, labels.shape, lwcs)
-            labels = masks.drop_segments_outside(labels, lfield)
-        valid = np.isfinite(data) if same_grid else np.isfinite(labels)
-        labels = masks.drop_edge_rims(labels, valid).astype(np.float32)
-        del valid
-        box = _union(box, _bbox(labels.shape, lwcs, grid))
-    box = _pad(box, int(4 * FEATHER_PIXELS) + 1, grid.shape)  # room for the feathered edge
+    box = _pad(_bbox(data.shape, wcs, grid), 2, grid.shape)
 
     values, covered = _reproject_strips(data, wcs, grid, box, "bilinear")
     del data
     values = clip_scale(values, *clip)
     values[~covered] = np.nan
     del covered
-
-    mask = None
-    if labels is not None:
-        rl, rcovered = _reproject_strips(labels, lwcs, grid, box, "nearest-neighbor")
-        del labels
-        mask = masks.feather(rcovered & masks.binary_mask(rl), FEATHER_PIXELS)
-        del rl, rcovered
-    return AlignedLayer(e.stem, e.filter, values, mask, grid.wcs.slice(box), clip, grid.fingerprint,
+    return AlignedLayer(e.stem, e.filter, values, grid.wcs.slice(box), clip, grid.fingerprint,
                         origin=(box[0].start, box[1].start), grid_shape=grid.shape)
 
 
@@ -222,14 +194,13 @@ def _align_and_write(target: Path, e: Exposure, grid: MosaicGrid, clip: tuple[fl
 
 
 def memory_estimate(e: Exposure, grid: MosaicGrid) -> int:
-    """Rough peak bytes for aligning ``e``: source + segmentation in memory, the cutout
-    (values, footprint, mask, feather temporaries, compression) and one strip of
-    reprojection temporaries (float64 coordinates)."""
+    """Rough peak bytes for aligning ``e``: the source in memory, the cutout (values,
+    footprint, compression) and one strip of reprojection temporaries (float64 coordinates)."""
     (sy, sx), wcs = fitsio.read_wcs(e.path)
     box = _bbox((sy, sx), wcs, grid)
     cut = (box[0].stop - box[0].start) * (box[1].stop - box[1].start)
     strip = STRIP_ROWS * (box[1].stop - box[1].start)
-    return sy * sx * 4 * 4 + cut * 24 + strip * 8 * 12 + 300_000_000
+    return sy * sx * 4 * 2 + cut * 16 + strip * 8 * 12 + 300_000_000
 
 
 def align_target(target: Path, force: bool = False, jobs: int | None = None) -> str:

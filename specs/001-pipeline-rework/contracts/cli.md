@@ -1,5 +1,8 @@
 # Contract: `jwstcomp` command line
 
+> **Superseded by feature 002** (2026-12-08): per-file layer configs, the `configs` step and
+> `--config` were retired. See [002 contracts](../../002-lrgb-tile-merge/contracts/).
+
 Installed as the `jwstcomp` console script; also runnable as `python -m jwstcomp`.
 
 ## `jwstcomp run`

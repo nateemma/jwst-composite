@@ -23,19 +23,31 @@ composition without hue drift.
   (Lupton-style), so stretching changes brightness but not hue or saturation.
 - Colour maps MUST NOT encode hue changes into the dark end of the ramp (dimmed orange reads as
   brown); faint signal is dim, not a different colour.
-- Masks gate where a layer appears; they MUST NOT carry arbitrary per-source intensity.
-  Segmentation maps become binary (label > 0), optionally feathered.
+- If masks are used, they gate where a layer appears and MUST NOT carry arbitrary per-source
+  intensity (segmentation maps become binary, label > 0). The default flow uses no masks.
+- Luminance–colour (LRGB) composition is permitted: brightness may come from one composite (the
+  luminance source) and colour from the additive combination of filters above. The colour is
+  then applied as chromaticity only (RGB divided by its luminance), so it never adds brightness.
+  Its strength may fall, by a monotonic function of the colour data's signal, towards the
+  luminance source's own chromaticity; the mix is a straight line between the two
+  chromaticities at constant luminance. Saturation limits MUST move a colour towards white at
+  constant hue and luminance, never clip single channels.
 
 Rationale: the purpose of the project is that colour encodes wavelength. Muddy or brown output
 means that information has been destroyed. Spreading the target's own filters over the full hue
 range (chosen 2026-12-07 after comparing NGC628 renders) keeps wavelength order while giving the
-most contrast; the hand-made table clustered the common NIRCam filters between cyan and yellow.
+most contrast; the hand-made table clustered the common NIRCam filters between cyan and yellow. LRGB
+(adopted 2026-12-08 after CassiopeiaA renders) keeps diffuse emission that segmentation masks drop
+and stops highlights summing to white where many filters overlap.
 
 ### II. Linear Float Data Path
 
 Image data MUST stay as linear float32 from FITS read to final composition.
 
 - Exactly one display stretch is applied, at the end of composition.
+  In LRGB composition the luminance is read from the luminance source's linear composite, not
+  from its display image; per-pixel colour-strength weights may use a stretched copy of the
+  colour data, but such weights never reach the output as brightness.
 - 8-bit PNG (or other quantised formats) is used only for final outputs and optional previews,
   never as the hand-off format between pipeline steps. Intermediates are float32 FITS or `.npy`.
 - Composition MUST NOT renormalise after every layer; layer order may affect blending only where
@@ -65,7 +77,7 @@ Processing logic lives in an importable package; scripts are thin.
   no file I/O at import time.
 - No mutable module-level global state; configuration is passed explicitly.
 - No circular imports between modules; dependencies flow one way
-  (filters/io → stretch/colour/mask/blend → pipeline → CLI).
+  (filters/io → stretch/colour/merge/lrgb → compose → pipeline → CLI).
 - A single command-line entry point runs any subset of pipeline steps on a target directory.
 - Dead code and commented-out alternatives are removed, not kept inline; history lives in git.
 
@@ -74,24 +86,23 @@ Rationale: the baseline's tangled utility modules make every change risky and ha
 ### V. Reproducible and Non-Destructive
 
 - Raw downloaded data MUST never be modified or deleted by the pipeline.
-- User-edited files (layer configs) MUST never be overwritten without an explicit flag;
-  generators write new files or refuse.
+- User-edited files (per-target settings) MUST never be overwritten or deleted by the pipeline.
 - Given the same inputs and config, the pipeline MUST produce the same output.
 - Each step MUST skip itself when its outputs are newer than its inputs, unless forced.
-- Configs are validated on load: unknown keys, blend modes or files fail fast with a clear
+- Settings are validated on load: unknown keys, files or filters fail fast with a clear
   message before any slow work starts.
 
-Rationale: reprojection is slow and hand-tuned configs are valuable; neither should be lost or
+Rationale: reprojection is slow and hand-tuned settings are valuable; neither should be lost or
 recomputed by accident.
 
 ### VI. Tested Image Maths
 
-- Pure functions (filter parsing, colour mapping, stretches, masks, blend modes) MUST have
+- Pure functions (filter parsing, colour mapping, stretches, merging, LRGB combination) MUST have
   automated `pytest` tests using small synthetic arrays.
 - Colour behaviour MUST be covered by property tests, for example: a filter colour composited
-  onto black keeps its hue; a stretch preserves RGB ratios; a binary mask never darkens unmasked
-  pixels.
-- Any change to colour, stretch, mask or blend behaviour MUST include a before/after render of
+  onto black keeps its hue; a stretch preserves RGB ratios; LRGB keeps the luminance source's
+  brightness.
+- Any change to colour, stretch, merging or combination behaviour MUST include a before/after render of
   at least one reference target, attached to the commit or pull request.
 - Ad hoc experiment scripts live under `experiments/` and are not mistaken for tests.
 
@@ -104,7 +115,7 @@ a multi-gigabyte run does.
   astropy, reproject, scikit-image, pillow, pyyaml. Every declared dependency MUST be used;
   unused imports (e.g. `xgboost`) are removed.
 - Data: FITS inputs and generated images are never committed to git. The repository holds code,
-  docs, specs and per-target layer configs only.
+  docs, specs and optional per-target settings files only.
 - Scale: targets can exceed 20 GB and mosaics can be very large. Steps MUST process one layer at
   a time rather than holding every full-resolution layer in memory, and SHOULD offer a reduced-
   resolution preview mode for fast iteration.
@@ -135,4 +146,4 @@ Versioning follows semantic versioning:
 Every plan and review checks compliance with the Core Principles. Any deviation MUST be
 justified in the plan's Complexity Tracking table; unjustified complexity is rejected.
 
-**Version**: 1.1.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-07
+**Version**: 1.2.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-08

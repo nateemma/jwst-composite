@@ -25,8 +25,7 @@ def _wcs(n=16):
 def _layer(rng, n=16):
     data = rng.random((n, n)).astype(np.float32) * 1e-3  # faint, many distinct levels
     data[0, :4] = np.nan
-    mask = (rng.random((n, n)) > 0.5).astype(np.uint8) * 255
-    return AlignedLayer("stem", FILTERS["F444W"], data, mask, _wcs(n), (0.1, 5.0), "abc")
+    return AlignedLayer("stem", FILTERS["F444W"], data, _wcs(n), (0.1, 5.0), "abc")
 
 
 def test_layer_round_trip_is_lossless(tmp_path):
@@ -35,7 +34,6 @@ def test_layer_round_trip_is_lossless(tmp_path):
     write_layer(path, layer)
     back = read_layer(path)
     np.testing.assert_array_equal(back.data, layer.data)  # bit identical, NaN included
-    np.testing.assert_array_equal(back.mask, layer.mask)
     assert back.filter.name == "F444W"
     assert back.clip == (0.1, 5.0)
     assert back.fingerprint == "abc"
@@ -47,7 +45,14 @@ def test_preview_block_reduces(tmp_path):
     write_layer(path, layer)
     back = read_layer(path, preview=4)
     assert back.data.shape == (4, 4)
-    assert back.mask.shape == (4, 4)
+
+
+def test_extra_header_cards(tmp_path):
+    from jwstcomp.layers import read_layer_header
+    path = tmp_path / "l.fits"
+    write_layer(path, _layer(np.random.default_rng(4)), extra={"MERGEVER": 1, "MERGEIN": ("ab", "x")})
+    h = read_layer_header(path)
+    assert h["MERGEVER"] == 1 and h["MERGEIN"] == "ab"
 
 
 def test_composite_round_trip(tmp_path):
@@ -86,11 +91,11 @@ def test_preview_cache_reused_and_refreshed(tmp_path):
     data = np.arange(n * n, dtype=np.float32).reshape(n, n)
     w = WCS(naxis=2); w.wcs.ctype = ["RA---TAN", "DEC--TAN"]; w.wcs.cdelt = [-1e-5, 1e-5]
     path = tmp_path / "s.fits"
-    layers.write_layer(path, AlignedLayer("s", FILTERS["F200W"], data, None, w, (0, 1), "x"))
+    layers.write_layer(path, AlignedLayer("s", FILTERS["F200W"], data, w, (0, 1), "x"))
     first = layers.read_layer(path, preview=4)
     cache = layers.preview_cache_path(path, 4)
     assert cache.exists() and first.data.shape == (4, 4)
     np.testing.assert_allclose(layers.read_layer(path, preview=4).data, first.data)
-    layers.write_layer(path, AlignedLayer("s", FILTERS["F200W"], data * 2, None, w, (0, 1), "x"))
+    layers.write_layer(path, AlignedLayer("s", FILTERS["F200W"], data * 2, w, (0, 1), "x"))
     os.utime(path, ns=(cache.stat().st_mtime_ns + 10**9,) * 2)
     np.testing.assert_allclose(layers.read_layer(path, preview=4).data, first.data * 2)

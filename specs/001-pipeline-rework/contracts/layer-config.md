@@ -1,5 +1,8 @@
 # Contract: Layer config (`<target>/config*.yaml`)
 
+> **Superseded by feature 002** (2026-12-08): per-file layer configs, the `configs` step and
+> `--config` were retired. See [002 contracts](../../002-lrgb-tile-merge/contracts/).
+
 ```yaml
 name: NGC628_full_01           # required; output <target>/<name>.png
 default_blend: screen          # optional; default "add"

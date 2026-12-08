@@ -1,4 +1,4 @@
-"""Finding and reading JWST Level-3 exposures (``*_i2d.fits`` + ``*_segm.fits``)."""
+"""Finding and reading JWST Level-3 exposures (``*_i2d.fits``)."""
 
 from __future__ import annotations
 
@@ -16,13 +16,11 @@ from jwstcomp.filters import Filter
 log = logging.getLogger(__name__)
 
 I2D_SUFFIX = "_i2d.fits"
-SEGM_SUFFIX = "_segm.fits"
 
 
 @dataclass(frozen=True)
 class Exposure:
     path: Path
-    segm_path: Path | None
     filter: Filter
     stem: str  # file name without "_i2d.fits"
 
@@ -49,8 +47,7 @@ def find_exposures(target: Path) -> list[Exposure]:
     exposures = []
     for path in sorted(target.glob(f"*{I2D_SUFFIX}")):
         stem = path.name[: -len(I2D_SUFFIX)]
-        segm = target / f"{stem}{SEGM_SUFFIX}"
-        exposures.append(Exposure(path, segm if segm.exists() else None, _filter_for(path), stem))
+        exposures.append(Exposure(path, _filter_for(path), stem))
     exposures.sort(key=lambda e: (e.filter.pivot_nm, e.stem))
     return exposures
 

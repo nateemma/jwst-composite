@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from jwstcomp.colour import colourise, hue_deg, hue_distance, luminance, resolve_colour
+from jwstcomp.colour import colourise, hue_deg, hue_distance, luminance
 from jwstcomp.filters import FILTERS
 from jwstcomp.stretch import lupton_asinh
 
@@ -57,22 +57,3 @@ def test_filter_on_black_keeps_hue_after_stretch_and_8bit(name):
 
 def test_luminance_is_channel_mean():
     assert luminance(np.array([[0.3, 0.6, 0.9]])) == pytest.approx(0.6)
-
-
-def test_resolve_colour_variants(caplog):
-    f = FILTERS["F200W"]
-    assert resolve_colour(None, f) is None  # own filter's palette colour, chosen at render
-    assert resolve_colour("F444W", f) == "F444W"  # palette colour of F444W, chosen at render
-    assert resolve_colour("clear-f444w", f) == "F444W"
-    assert resolve_colour([0.1, 0.2, 0.3], f) == (0.1, 0.2, 0.3)
-    bg = resolve_colour("background", f)
-    assert max(bg) == pytest.approx(1.0)
-    assert resolve_colour("afmhot", f) is None  # not hue-preserving → own filter colour
-    assert "not hue-preserving" in caplog.text
-
-
-def test_resolve_colour_rejects_bad_values():
-    with pytest.raises(ValueError):
-        resolve_colour([1.5, 0, 0], FILTERS["F200W"])
-    with pytest.raises(ValueError):
-        resolve_colour("no-such-colour", FILTERS["F200W"])

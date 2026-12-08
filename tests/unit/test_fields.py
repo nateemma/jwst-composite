@@ -4,7 +4,7 @@ import numpy as np
 from astropy.io import fits
 from astropy.wcs import WCS
 
-from jwstcomp import fields, masks
+from jwstcomp import fields
 
 
 def test_inside_convex_either_winding():
@@ -19,18 +19,6 @@ def test_fill_polygon_clips_to_image():
     out = np.zeros((5, 5), bool)
     fields.fill_polygon(out, np.array([[2, -3], [9, -3], [9, 9], [2, 9]], float))
     assert out[:, 2:].all() and not out[:, :2].any()
-
-
-def test_drop_segments_outside_drops_whole_segment():
-    labels = np.zeros((4, 6), np.int32)
-    labels[:, 0:3] = 1   # straddles the edge: 2/3 outside → dropped entirely
-    labels[0, 5] = 2     # inside
-    field = np.zeros((4, 6), bool)
-    field[:, 2:] = True
-    out = masks.drop_segments_outside(labels, field)
-    assert (out[:, 0:3] == 0).all()
-    assert out[0, 5] == 2
-    assert labels[0, 0] == 1  # input untouched
 
 
 def _wcs():
@@ -66,16 +54,3 @@ def test_imager_field_ignores_other_instruments_and_coronagraphy(tmp_path):
     assert fields.imager_field(_mosaic(tmp_path, "NIRCAM"), (10, 10), _wcs()) is None
     (tmp_path / "x_i2d.fits").unlink()
     assert fields.imager_field(_mosaic(tmp_path, aperture="MIRIM_CORON1065"), (10, 10), _wcs()) is None
-
-
-def test_drop_edge_rims_keeps_sources_that_touch_the_edge():
-    valid = np.zeros((40, 40), bool)
-    valid[5:35, 5:35] = True
-    labels = np.zeros((40, 40), np.int32)
-    labels[5:7, 5:35] = 1      # thin rim along the top edge → dropped
-    labels[5:25, 15:30] = 2    # big source touching the same edge → kept
-    labels[12, 12] = 3         # small source just inside the rim → kept
-    out = masks.drop_edge_rims(labels, valid, width=5)
-    assert (out[5:7, 5:15] == 0).all()
-    assert (out[10:25, 15:30] == 2).all()
-    assert out[12, 12] == 3

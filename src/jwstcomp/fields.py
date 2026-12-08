@@ -2,8 +2,8 @@
 
 MIRI full-frame images include the coronagraph windows on the left of the detector
 (columns < 360). Some pipeline versions resample them into the ``_i2d`` mosaic, where they
-appear as bright striped blocks next to the imager field, and the segmentation map labels
-them as sources. The imager's illuminated field (SIAF aperture ``MIRIM_ILLUM``) is projected
+appear as bright striped blocks next to the imager field and would also inflate the
+brightness scaling. The imager's illuminated field (SIAF aperture ``MIRIM_ILLUM``) is projected
 onto the mosaic for every pointing in the file's HDRTAB; pixels outside all of them are not
 sky.
 """

@@ -1,7 +1,7 @@
 """Full-precision intermediates on disk: aligned layers and linear composites.
 
-Everything is float32 (masks uint8), losslessly tile-compressed FITS with the mosaic WCS
-(Constitution Principle II).
+Everything is float32, losslessly tile-compressed FITS with the mosaic WCS (Constitution
+Principle II).
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from jwstcomp import filters
 from jwstcomp.filters import Filter
 from jwstcomp.stretch import block_reduce
 
-FORMAT_VERSION = 3  # 2: cutouts placed by ORIGINY/ORIGINX in a GRIDNY × GRIDNX mosaic; 3: + DATAY0… data box
+FORMAT_VERSION = 4  # 2: cutouts in a GRIDNY × GRIDNX mosaic; 3: + DATAY0… data box; 4: no MASK
 ALIGNED_DIR = "aligned"
 COMPOSITES_DIR = "composites"
 
@@ -77,7 +77,7 @@ def _compressed(data: np.ndarray, header: fits.Header | None, name: str) -> fits
 class AlignedLayer:
     """One exposure on the mosaic grid.
 
-    Only the part of the mosaic the exposure covers is stored: ``data``/``mask`` are a
+    Only the part of the mosaic the exposure covers is stored: ``data`` is a
     cutout whose top-left pixel sits at ``origin`` (y, x) in a mosaic of ``grid_shape``.
     ``wcs`` describes the cutout. A layer that covers the whole mosaic has origin (0, 0).
     """
@@ -85,7 +85,6 @@ class AlignedLayer:
     stem: str
     filter: Filter
     data: np.ndarray  # float32 (ny, nx), 0–1, NaN outside footprint
-    mask: np.ndarray | None  # uint8 (ny, nx) 0–255
     wcs: WCS
     clip: tuple[float, float]
     fingerprint: str
@@ -123,13 +122,6 @@ class AlignedLayer:
         """The data placed in a full-mosaic array (NaN elsewhere)."""
         out = np.full(self.grid_shape, np.nan, dtype=np.float32)
         out[self.box] = self.data
-        return out
-
-    def full_mask(self) -> np.ndarray | None:
-        if self.mask is None:
-            return None
-        out = np.zeros(self.grid_shape, dtype=np.uint8)
-        out[self.box] = self.mask
         return out
 
 
@@ -179,7 +171,8 @@ def aligned_path(target: Path, stem: str) -> Path:
     return Path(target) / ALIGNED_DIR / f"{stem}.fits"
 
 
-def write_layer(path: Path, layer: AlignedLayer) -> None:
+def write_layer(path: Path, layer: AlignedLayer, extra: dict | None = None) -> None:
+    """Write ``layer``; ``extra`` adds primary-header cards (name → value or (value, comment))."""
     primary = fits.PrimaryHDU()
     h = primary.header
     h["JCFORMAT"] = (FORMAT_VERSION, "jwstcomp intermediate format version")
@@ -199,9 +192,9 @@ def write_layer(path: Path, layer: AlignedLayer) -> None:
     h["DATAY1"] = (y1, "... row after the last")
     h["DATAX0"] = (x0, "... first column")
     h["DATAX1"] = (x1, "... column after the last")
+    for key, value in (extra or {}).items():
+        h[key] = value
     hdus = [primary, _compressed(layer.data.astype(np.float32), layer.wcs.to_header(), "SCI")]
-    if layer.mask is not None:
-        hdus.append(_compressed(layer.mask.astype(np.uint8), layer.wcs.to_header(), "MASK"))
     with atomic_write(path) as tmp:
         fits.HDUList(hdus).writeto(tmp)
 
@@ -244,18 +237,14 @@ def shrink(layer: AlignedLayer, n: int) -> AlignedLayer:
         by1, bx1 = by0 + 1, bx0 + 1
     shape = ((by1 - by0) * n, (bx1 - bx0) * n)
     data = np.full(shape, np.nan, dtype=np.float32)
-    mask = np.zeros(shape, dtype=np.uint8) if layer.mask is not None else None
     oy, ox = y0 - by0 * n, x0 - bx0 * n
     hy, hx = min(ny, shape[0] - oy), min(nx, shape[1] - ox)
     data[oy : oy + hy, ox : ox + hx] = layer.data[:hy, :hx]
-    if mask is not None:
-        mask[oy : oy + hy, ox : ox + hx] = layer.mask[:hy, :hx]
     small_grid = layer.grid_wcs.slice((slice(None, None, n), slice(None, None, n)))
     return AlignedLayer(
         stem=layer.stem,
         filter=layer.filter,
         data=block_reduce(data, n),
-        mask=block_reduce(mask, n) if mask is not None else None,
         wcs=small_grid.slice((slice(by0, by1), slice(bx0, bx1))),
         clip=layer.clip,
         fingerprint=layer.fingerprint,
@@ -270,12 +259,10 @@ def _read_layer(path: Path) -> AlignedLayer:
         sci = hdul["SCI"]
         data = np.asarray(sci.data, dtype=np.float32)
         wcs = WCS(sci.header).celestial
-        mask = np.asarray(hdul["MASK"].data, dtype=np.uint8) if "MASK" in hdul else None
     return AlignedLayer(
         stem=h["STEM"],
         filter=filters.lookup(h["FILTER"], h.get("INSTRUME")),
         data=data,
-        mask=mask,
         wcs=wcs,
         clip=(h["CLIPLO"], h["CLIPHI"]),
         fingerprint=h["FINGERPR"],
@@ -294,7 +281,7 @@ def composite_path(target: Path, name: str, preview: int | None = None) -> Path:
 
 def write_composite(path: Path, rgb: np.ndarray, footprint: np.ndarray, wcs: WCS | None,
                     planar: bool = False, origin: tuple[int, int] = (0, 0),
-                    grid_shape: tuple[int, int] | None = None) -> None:
+                    grid_shape: tuple[int, int] | None = None, extra: dict | None = None) -> None:
     """Store an un-stretched RGB composite as a (3, ny, nx) float32 cube plus footprint.
 
     ``rgb`` is (ny, nx, 3), or (3, ny, nx) with ``planar=True``. ``wcs`` describes the stored
@@ -306,6 +293,8 @@ def write_composite(path: Path, rgb: np.ndarray, footprint: np.ndarray, wcs: WCS
     primary.header["ORIGINY"], primary.header["ORIGINX"] = int(origin[0]), int(origin[1])
     gy, gx = grid_shape or footprint.shape
     primary.header["GRIDNY"], primary.header["GRIDNX"] = int(gy), int(gx)
+    for key, value in (extra or {}).items():
+        primary.header[key] = value
     cube = rgb.astype(np.float32, copy=False) if planar else np.moveaxis(rgb.astype(np.float32), 2, 0)
     hdus = [
         primary,
