@@ -79,3 +79,20 @@ cropped to the same 7280 × 9465 frame (rows 11563–21028, columns 3679–10959
 Starlight (NIRCam F200W–F360M: blue → sea green) sums to cyan; MIRI dust and star formation
 (green → red) shows yellow to orange. Cropping cut compose times further (nircam 12 s,
 background 16 s, NGC628_full_01 32 s, composite 33 s). Full test suite: 23 s (SC-008).
+
+## All targets (T045)
+
+`jwstcomp run --all` from scratch (aligned layers rebuilt for all 13 other targets): exit 0, every
+config rendered, no failures. Align 24–500 s per target (CassiopeiaA, 46 layers, slowest); compose
+9–111 s per config. Aligned layers 0.5–5.1 GB per target.
+
+Brown fraction of `<target>_full_01.png` is ≤ 0.1% for 11 of 14 targets; Cartwheel 7.1%,
+NGC7320 1.4%, WR124 0.7%. In those three the "brown" pixels are artefacts, not hue mixing:
+
+- Cartwheel: the second F2550W pointing (jw02754-o002) is shown as a solid red tile outside the
+  galaxy; its segmentation mask covers the whole noisy tile.
+- NGC7320: orange outlines along MIRI tile edges (F1000W/F1130W).
+- WR124: dark orange MIRI nebulosity around the star; the NIRCam-dominated image is mostly white.
+
+Open: with the rank palette, targets with six NIRCam filters come out mostly cyan/green, because
+blue→yellow-green NIRCam layers sum to cyan and dominate the area.

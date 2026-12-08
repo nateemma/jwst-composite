@@ -164,7 +164,7 @@ area. Constitution v1.1.0.
 
 - [X] T043 [P] Remove the Sync Impact Report comment from `.specify/memory/constitution.md` (per Spec Kit guidance) before the final commit
 - [X] T044 Run the full quickstart.md validation; confirm `pytest` runs in under 1 minute (SC-008)
-- [ ] T045 Re-render remaining targets with existing aligned data only if time and disk allow (`jwstcomp run --all --steps configs,compose` reports `skipped (run align first)` for others); note results in `specs/001-pipeline-rework/validation.md`
+- [X] T045 Re-render remaining targets with existing aligned data only if time and disk allow (`jwstcomp run --all --steps configs,compose` reports `skipped (run align first)` for others); note results in `specs/001-pipeline-rework/validation.md`
 
 ---
 
