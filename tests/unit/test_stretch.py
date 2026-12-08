@@ -77,3 +77,36 @@ def test_display_uint8_matches_lupton(flip, monkeypatch):
         planar = np.ascontiguousarray(np.moveaxis(rgb, 2, 0))
         got = stretch.display_uint8(planar, fp, 0.1, 99, 10, flip=flip, threads=threads)
         assert np.abs(got.astype(int) - expected.astype(int)).max() <= 1
+
+
+def test_max_drive_limits_saturated_pixels_to_white_percentile():
+    from jwstcomp.stretch import display_uint8
+
+    rng = np.random.default_rng(0)
+    lum = rng.random((200, 200)).astype(np.float32) ** 3
+    planar = np.stack([lum * 3.0, lum * 0.2, lum * 0.1])  # strongly red: max ≈ 2.7× mean
+    share = lambda img: (img.max(axis=2) >= 255).mean()
+    by_mean = display_uint8(planar.copy(), None, 0.1, 99.0, 0.0, flip=False)
+    by_max = display_uint8(planar.copy(), None, 0.1, 99.0, 0.0, flip=False, drive="max")
+    assert share(by_max) <= 0.015  # 1 % above the white point, plus rounding to 255
+    assert share(by_mean) > 3 * share(by_max)
+    with pytest.raises(ValueError):
+        display_uint8(planar.copy(), drive="median")
+
+
+def test_clip_scale_can_keep_values_above_the_upper_limit():
+    out = clip_scale(np.array([0.0, 2.0, 10.0, 26.0]), 2.0, 10.0, clip_high=False)
+    np.testing.assert_allclose(out, [0.0, 0.0, 1.0, 3.0])
+
+
+def test_fill_holes_uses_the_brightest_rim_value():
+    from jwstcomp.align import fill_holes
+    d = np.ones((9, 9), dtype=np.float32)
+    d[3:6, 3:6] = np.nan
+    d[2, 4] = 7.0
+    fill_holes(d, 2.0)
+    assert (d[3:6, 3:6] == 7.0).all()
+    d[3:6, 3:6] = np.nan
+    d[2, 4] = 1.0
+    fill_holes(d, 2.0)
+    assert (d[3:6, 3:6] == 2.0).all()  # never below the given floor

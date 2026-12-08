@@ -1,0 +1,3 @@
+# NGC7320: F1500W is dropped (wide PSF and bright dust soften the image), as in STScI's composite
+exclude:
+- F1500W

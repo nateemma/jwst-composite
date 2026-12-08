@@ -1,11 +1,12 @@
 """Optional per-target settings (``<target>/jwstcomp.yaml``) and filter groups.
 
-Schema: specs/002-lrgb-tile-merge/contracts/settings.md. Every problem is collected and
+Schema: specs/003-colour-balance/contracts/settings.md. Every problem is collected and
 reported together before any slow work starts (Constitution Principle V).
 """
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,17 +20,25 @@ SETTINGS_FILE = "jwstcomp.yaml"
 LEGACY_CONFIG_GLOB = "config*.yaml"
 CROPS = ("nircam", "data", "none")
 
-DEFAULT_SOFT = 0.1
+DEFAULT_SOFT = 0.04
 DEFAULT_WHITE_PERCENTILE = 99.8
 DEFAULT_BLACK_PERCENTILE = 10.0
-DEFAULT_COLOUR_STRENGTH = 1.0
-DEFAULT_COLOUR_SIGNAL = (50.0, 99.0)
+DEFAULT_HIGHLIGHTS = 0.5
+DEFAULT_SATURATION = 1.6
+DEFAULT_MIRI_STRENGTH = 1.5
+DEFAULT_MIRI_THRESHOLD = 3.0
 MAX_FILTER_WEIGHT = 5.0
-MAX_COLOUR_STRENGTH = 3.0
+MAX_SATURATION = 3.0
+MAX_MIRI_STRENGTH = 5.0
+MAX_MIRI_THRESHOLD = 10.0
 
-TOP_KEYS = {"exclude", "filter_weight", "colour_strength", "colour_signal", "stretch", "crop",
-            "palette"}
-STRETCH_KEYS = {"soft", "white_percentile", "black_percentile"}
+TOP_KEYS = {"exclude", "filter_weight", "saturation", "miri_strength", "miri_threshold",
+            "luminance", "stretch", "crop", "palette"}
+LUMINANCES = ("short", "all")
+SHORT_LUMINANCE_MAX_NM = 2500  # "short": background filters with pivot ≤ 2.5 µm (F090W–F200W)
+RENAMED_KEYS = {"colour_strength": "saturation (background colour) or miri_strength",
+                "colour_signal": "miri_threshold"}
+STRETCH_KEYS = {"soft", "white_percentile", "black_percentile", "highlights"}
 
 
 class SettingsError(Exception):
@@ -43,14 +52,17 @@ class Stretch:
     soft: float = DEFAULT_SOFT
     white_percentile: float = DEFAULT_WHITE_PERCENTILE
     black_percentile: float = DEFAULT_BLACK_PERCENTILE
+    highlights: float = DEFAULT_HIGHLIGHTS  # compression of bright regions: 1 = none, smaller = more
 
 
 @dataclass(frozen=True)
 class Settings:
     exclude: tuple[str, ...] = ()  # canonical stems and filter names
     filter_weight: dict[str, float] = field(default_factory=dict)  # canonical filter name → weight
-    colour_strength: float = DEFAULT_COLOUR_STRENGTH
-    colour_signal: tuple[float, float] = DEFAULT_COLOUR_SIGNAL
+    saturation: float = DEFAULT_SATURATION
+    miri_strength: float = DEFAULT_MIRI_STRENGTH
+    miri_threshold: float = DEFAULT_MIRI_THRESHOLD
+    luminance: str = "all"
     stretch: Stretch = Stretch()
     crop: str = "nircam"
     palette: str = DEFAULT_PALETTE
@@ -60,8 +72,9 @@ class Settings:
         """Everything except exclusions that changes the images (for the render fingerprint)."""
         weights = ",".join(f"{k}={v:g}" for k, v in sorted(self.filter_weight.items()))
         s = self.stretch
-        return (f"w[{weights}];strength={self.colour_strength:g};signal={self.colour_signal};"
-                f"stretch={s.soft:g},{s.white_percentile:g},{s.black_percentile:g};"
+        return (f"w[{weights}];sat={self.saturation:g};miri={self.miri_strength:g},"
+                f"{self.miri_threshold:g};lum={self.luminance};"
+                f"stretch={s.soft:g},{s.white_percentile:g},{s.black_percentile:g},{s.highlights:g};"
                 f"crop={self.crop};palette={self.palette}")
 
 
@@ -110,7 +123,10 @@ def parse(data: dict, exposures: list[Exposure], name: str = SETTINGS_FILE) -> S
     if not isinstance(data, dict):
         raise SettingsError([f"{name}: expected a mapping at the top level"])
     for key in sorted(set(data) - TOP_KEYS):
-        errors.append(f"{name}: unknown key '{key}'. Valid: {', '.join(sorted(TOP_KEYS))}")
+        if key in RENAMED_KEYS:
+            errors.append(f"{name}: '{key}' was replaced by {RENAMED_KEYS[key]}")
+        else:
+            errors.append(f"{name}: unknown key '{key}'. Valid: {', '.join(sorted(TOP_KEYS))}")
 
     stems = {e.stem.lower(): e.stem for e in exposures}
     filters = {e.filter.name.lower(): e.filter.name for e in exposures}
@@ -148,21 +164,12 @@ def parse(data: dict, exposures: list[Exposure], name: str = SETTINGS_FILE) -> S
         if value is not None:
             weights[canonical] = value
 
-    strength = _number(data.get("colour_strength", DEFAULT_COLOUR_STRENGTH),
-                       f"{name}: colour_strength", 0, MAX_COLOUR_STRENGTH, errors)
-
-    signal = data.get("colour_signal", list(DEFAULT_COLOUR_SIGNAL))
-    signal_ok = None
-    if not (isinstance(signal, (list, tuple)) and len(signal) == 2):
-        errors.append(f"{name}: colour_signal must be [low, high] percentiles")
-    else:
-        lo = _number(signal[0], f"{name}: colour_signal low", 0, 100, errors)
-        hi = _number(signal[1], f"{name}: colour_signal high", 0, 100, errors)
-        if lo is not None and hi is not None:
-            if lo >= hi:
-                errors.append(f"{name}: colour_signal low ({lo:g}) must be below high ({hi:g})")
-            else:
-                signal_ok = (lo, hi)
+    saturation = _number(data.get("saturation", DEFAULT_SATURATION), f"{name}: saturation",
+                         0, MAX_SATURATION, errors)
+    miri_strength = _number(data.get("miri_strength", DEFAULT_MIRI_STRENGTH),
+                            f"{name}: miri_strength", 0, MAX_MIRI_STRENGTH, errors)
+    miri_threshold = _number(data.get("miri_threshold", DEFAULT_MIRI_THRESHOLD),
+                             f"{name}: miri_threshold", 0, MAX_MIRI_THRESHOLD, errors)
 
     stretch = Stretch()
     raw = data.get("stretch", {}) or {}
@@ -177,8 +184,14 @@ def parse(data: dict, exposures: list[Exposure], name: str = SETTINGS_FILE) -> S
                         f"{name}: stretch white_percentile", 50, 100, errors)
         black = _number(raw.get("black_percentile", DEFAULT_BLACK_PERCENTILE),
                         f"{name}: stretch black_percentile", 0, 50, errors)
-        if None not in (soft, white, black):
-            stretch = Stretch(soft, white, black)
+        highlights = _number(raw.get("highlights", DEFAULT_HIGHLIGHTS),
+                             f"{name}: stretch highlights", 0.1, 1, errors)
+        if None not in (soft, white, black, highlights):
+            stretch = Stretch(soft, white, black, highlights)
+
+    luminance = data.get("luminance", "all")
+    if luminance not in LUMINANCES:
+        errors.append(f"{name}: unknown luminance {luminance!r}. Valid: {', '.join(LUMINANCES)}")
 
     crop = data.get("crop", "nircam")
     if crop not in CROPS:
@@ -189,7 +202,8 @@ def parse(data: dict, exposures: list[Exposure], name: str = SETTINGS_FILE) -> S
 
     if errors:
         raise SettingsError(errors)
-    return Settings(tuple(exclude), weights, strength, signal_ok, stretch, crop, palette)
+    return Settings(tuple(exclude), weights, saturation, miri_strength, miri_threshold, luminance,
+                    stretch, crop, palette)
 
 
 def load(target: Path, exposures: list[Exposure]) -> Settings:
@@ -201,9 +215,7 @@ def load(target: Path, exposures: list[Exposure]) -> Settings:
         data = yaml.safe_load(path.read_text())
     except yaml.YAMLError as exc:
         raise SettingsError([f"{path.name}: invalid YAML: {exc}"]) from None
-    s = parse(data, exposures, path.name)
-    return Settings(s.exclude, s.filter_weight, s.colour_strength, s.colour_signal, s.stretch,
-                    s.crop, s.palette, path)
+    return dataclasses.replace(parse(data, exposures, path.name), path=path)
 
 
 def filter_groups(exposures: list[Exposure], settings: Settings) -> list[FilterGroup]:
@@ -222,6 +234,38 @@ def filter_groups(exposures: list[Exposure], settings: Settings) -> list[FilterG
     return sorted(groups, key=lambda g: (g.filter.pivot_nm, g.name))
 
 
+MIRI_SPAN = (0.72, 1.0)  # MIRI emission is shown in warm colours (yellow → red)
+
+
+def background_groups(groups: list[FilterGroup]) -> list[FilterGroup]:
+    """NIRCam filters, or every filter if the target has no NIRCam data."""
+    return [g for g in groups if g.instrument == "NIRCAM"] or list(groups)
+
+
+def luminance_groups(groups: list[FilterGroup], settings: Settings) -> list[FilterGroup]:
+    """The filters that set the brightness of both images: with ``luminance: short`` the
+    background filters up to 2.5 µm (sharpest), else (or if there are none) all of them."""
+    base = background_groups(groups)
+    if settings.luminance == "short":
+        short = [g for g in base if 0 < g.filter.pivot_nm <= SHORT_LUMINANCE_MAX_NM and g.weight > 0]
+        if short:
+            return short
+    return base
+
+
+def overlay_groups(groups: list[FilterGroup]) -> list[FilterGroup]:
+    """The filters added on top of the background in the composite (MIRI)."""
+    base = {g.name for g in background_groups(groups)}
+    return [g for g in groups if g.name not in base]
+
+
 def palette(groups: list[FilterGroup], settings: Settings) -> Palette:
-    """Palette over every remaining filter (a weight of 0 keeps the filter's place)."""
-    return Palette.for_filters([g.filter for g in groups], settings.palette)
+    """Background palette: the background filters over the full blue → red scale (a weight
+    of 0 keeps the filter's place)."""
+    return Palette.for_filters([g.filter for g in background_groups(groups)], settings.palette)
+
+
+def overlay_palette(groups: list[FilterGroup], settings: Settings) -> Palette:
+    """MIRI palette: the overlay filters by wavelength over the warm end of the scale."""
+    return Palette.for_filters([g.filter for g in overlay_groups(groups)], settings.palette,
+                               MIRI_SPAN)

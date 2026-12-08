@@ -1,9 +1,12 @@
-"""Render a target's background and LRGB composite from its merged filter layers.
+"""Render a target's background and composite from its merged filter layers.
 
-background = Σ NIRCam filters × palette colour × weight (all filters if there is no NIRCam);
-composite  = background brightness with the colour of Σ all filters (``lrgb.combine``).
-Both are combined linearly; each output image gets exactly one display stretch.
-See specs/002-lrgb-tile-merge/research.md R1, R5, R7.
+background = Σ NIRCam filters × palette colour × weight (all filters if there is no NIRCam),
+             white-balanced, then saturated (``lrgb.balance_factors``, ``lrgb.saturate``);
+composite  = background brightness with the colour of background + MIRI emission above its
+             sky, in warm colours (``lrgb.emission``, ``lrgb.overlay``).
+Both are combined linearly; each output image gets exactly one display stretch, driven by
+each pixel's brightest channel. See specs/003-colour-balance/research.md and
+specs/002-lrgb-tile-merge/research.md R5, R7.
 """
 
 from __future__ import annotations
@@ -19,7 +22,15 @@ from PIL import Image
 
 from jwstcomp import layers, lrgb, merge
 from jwstcomp.palette import Palette
-from jwstcomp.settings import FilterGroup, Settings, palette as settings_palette
+from jwstcomp.settings import (
+    FilterGroup,
+    Settings,
+    background_groups,
+    luminance_groups,
+    overlay_groups,
+    overlay_palette,
+    palette as settings_palette,
+)
 from jwstcomp.stretch import (
     clamp_planar,
     display_uint8,
@@ -32,9 +43,9 @@ log = logging.getLogger(__name__)
 Image.MAX_IMAGE_PIXELS = None  # mosaics are legitimately huge
 PNG_COMPRESS_LEVEL = 6
 STRIP_ROWS = 512
-RENDER_VERSION = 1
+RENDER_VERSION = 5  # 2: balanced bg, MIRI overlay, max stretch; 3: core fade; 4: highlights; 5: luminance
 BACKGROUND, COMPOSITE = "background", "composite"
-COMPOSE_BYTES_PER_PIXEL = 36  # background + colour planes, strength map, 8-bit image
+COMPOSE_BYTES_PER_PIXEL = 40  # background + MIRI planes, compression factor, strips, 8-bit image
 
 Box = tuple[slice, slice]
 
@@ -108,15 +119,23 @@ def frame_for(target: Path, groups: list[FilterGroup], crop: str, preview: int |
     return Frame(grid, box)
 
 
-def background_groups(groups: list[FilterGroup]) -> list[FilterGroup]:
-    """NIRCam filters, or every filter if the target has no NIRCam data."""
-    return [g for g in groups if g.instrument == "NIRCAM"] or list(groups)
+class _Mono:
+    """Palette stand-in for a single-plane (brightness only) accumulation."""
+
+    @staticmethod
+    def colour(_f):
+        return (1.0,)
+
+
+_MONO = _Mono()
 
 
 def _accumulate(acc: np.ndarray, footprint: np.ndarray, groups: list[FilterGroup], target: Path,
-                preview: int | None, frame: Frame, pal: Palette):
+                preview: int | None, frame: Frame, pal: Palette,
+                emission_sigma: float | None = None):
     """Add weight × merged layer × palette colour of each group into planar ``acc`` (frame
-    area). Returns the frame's WCS (None if no layer could be read)."""
+    area). With ``emission_sigma``, each layer contributes only its emission above its own
+    sky (``lrgb.emission``). Returns the frame's WCS (None if no layer could be read)."""
     wcs = None
     for g in groups:
         path = merge.merged_path(target, g.name, preview)
@@ -130,17 +149,26 @@ def _accumulate(acc: np.ndarray, footprint: np.ndarray, groups: list[FilterGroup
         x0, x1 = max(layer.box[1].start, frame.box[1].start), min(layer.box[1].stop, frame.box[1].stop)
         if g.weight == 0 or y1 <= y0 or x1 <= x0:
             continue
-        rgb = [np.float32(v * g.weight) for v in pal.colour(g.filter)]
+        rgb = [np.float32(v * g.weight) for v in pal.colour(g.filter)]  # one value per plane
+        sky = noise = None
+        if emission_sigma is not None:
+            step = max(1, layer.data.size // 2_000_000)
+            sky, noise = lrgb.sky_level(layer.data.reshape(-1)[::step])
+            log.debug("  %s sky %.4g, noise %.4g", g.name, sky, noise)
         ly, lx = layer.box[0].start, layer.box[1].start
         fy, fx = frame.box[0].start, frame.box[1].start
 
-        def rows(r0, r1, layer=layer, rgb=rgb, ly=ly, lx=lx, fy=fy, fx=fx, y0=y0, x0=x0, x1=x1):
+        def rows(r0, r1, layer=layer, rgb=rgb, ly=ly, lx=lx, fy=fy, fx=fx, y0=y0, x0=x0, x1=x1,
+                 sky=sky, noise=noise):
             data = layer.data[y0 - ly + r0 : y0 - ly + r1, x0 - lx : x1 - lx]
             fp = np.isfinite(data)
-            vals = np.where(fp, data, np.float32(0))
+            if sky is None:
+                vals = np.where(fp, data, np.float32(0))
+            else:
+                vals = lrgb.emission(data, sky, noise, emission_sigma)
             a = (slice(y0 - fy + r0, y0 - fy + r1), slice(x0 - fx, x1 - fx))
             footprint[a] |= fp
-            for c in range(3):
+            for c in range(len(rgb)):
                 acc[c][a] += vals * rgb[c]
 
         run_strips(rows, [(r, min(r + STRIP_ROWS, y1 - y0)) for r in range(0, y1 - y0, STRIP_ROWS)], None)
@@ -173,7 +201,7 @@ def is_up_to_date(target: Path, settings: Settings, groups: list[FilterGroup],
 def _write_png(path: Path, planar: np.ndarray, footprint: np.ndarray, settings: Settings) -> None:
     s = settings.stretch
     image = display_uint8(planar, footprint, s.soft, s.white_percentile, s.black_percentile,
-                          flip=True, clamp=False)
+                          flip=True, clamp=False, drive="max")
     with layers.atomic_write(path) as tmp:
         Image.fromarray(image, mode="RGB").save(tmp, format="PNG", compress_level=PNG_COMPRESS_LEVEL)
 
@@ -186,7 +214,6 @@ def render(target: Path, settings: Settings, groups: list[FilterGroup],
     frame = frame_for(target, groups, settings.crop, preview)
     if frame is None:
         raise ValueError("no aligned layers")
-    pal = settings_palette(groups, settings)
     origin = (frame.box[0].start, frame.box[1].start)
     fingerprint = render_fingerprint(target, settings, groups, preview)
 
@@ -194,28 +221,46 @@ def render(target: Path, settings: Settings, groups: list[FilterGroup],
     bg_fp = np.zeros(frame.shape, dtype=bool)
     bg_groups = background_groups(groups)
     log.info("  background: %s", ", ".join(g.name for g in bg_groups))
-    wcs = _accumulate(bg, bg_fp, bg_groups, target, preview, frame, pal)
+    wcs = _accumulate(bg, bg_fp, bg_groups, target, preview, frame, settings_palette(groups, settings))
     if not bg_fp.any():
         raise ValueError(f"no background data inside the {settings.crop!r} frame")
+    clamp_planar(bg)
+    lrgb.scale_channels(bg, lrgb.balance_factors(bg, bg_fp))
     white = float(percentile_or(planar_luminance_sample(bg, bg_fp),
                                 settings.stretch.white_percentile, 1.0)) or 1.0
-    scale = np.float32(1.0 / white)
-    for c in range(3):
-        bg[c] *= scale  # linear background: white-percentile luminance = 1
-    clamp_planar(bg)
+    lrgb.scale_channels(bg, (1.0 / white,) * 3)  # linear background: white-percentile luminance = 1
+    lum_groups = luminance_groups(groups, settings)
+    if {g.name for g in lum_groups} != {g.name for g in bg_groups}:
+        log.info("  luminance: %s", ", ".join(g.name for g in lum_groups))
+        lum = np.zeros((1, *frame.shape), dtype=np.float32)
+        lum_fp = np.zeros(frame.shape, dtype=bool)
+        _accumulate(lum, lum_fp, lum_groups, target, preview, frame, _MONO)
+        lrgb.replace_luminance(bg, bg_fp, lum[0], lum_fp)
+        del lum, lum_fp
+    lrgb.saturate(bg, settings.saturation)
+    scale = 1.0 / preview if preview and preview > 1 else 1.0
+    compression = None
+    if settings.stretch.highlights < 1:
+        compression = lrgb.compress_highlights(bg, sigma_px=lrgb.HIGHLIGHT_SCALE * scale,
+                                               power=settings.stretch.highlights)
     layers.write_composite(out.background_linear, bg, bg_fp, wcs, planar=True, origin=origin,
                            grid_shape=frame.grid_shape)
     _write_png(out.background_png, bg, bg_fp, settings)
 
-    colour = np.zeros_like(bg)
-    colour_fp = np.zeros(frame.shape, dtype=bool)
-    log.info("  colour: %s", ", ".join(g.name for g in groups))
-    _accumulate(colour, colour_fp, groups, target, preview, frame, pal)
-    for c in range(3):
-        colour[c] *= scale
-    clamp_planar(colour)
-    lrgb.combine(bg, colour, colour_fp, settings.colour_strength, settings.colour_signal)
-    del colour, colour_fp
+    top = overlay_groups(groups)
+    if top and settings.miri_strength > 0:
+        log.info("  overlay: %s", ", ".join(g.name for g in top))
+        miri = np.zeros_like(bg)
+        miri_fp = np.zeros(frame.shape, dtype=bool)
+        _accumulate(miri, miri_fp, top, target, preview, frame, overlay_palette(groups, settings),
+                    emission_sigma=settings.miri_threshold)
+        gain = settings.miri_strength * lrgb.match_gain(bg, miri, bg_fp & miri_fp)
+        lrgb.scale_channels(miri, (gain,) * 3)
+        del miri_fp
+        lrgb.overlay(bg, miri, fade=lrgb.HIGHLIGHT_FADE,  # bright cores keep the background colour
+                     compression=compression)
+        del miri
+    del compression
     layers.write_composite(out.composite_linear, bg, bg_fp, wcs, planar=True, origin=origin,
                            grid_shape=frame.grid_shape,
                            extra={"RENDERFP": (fingerprint, "settings + merged layers")})

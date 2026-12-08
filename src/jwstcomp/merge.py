@@ -25,7 +25,7 @@ from jwstcomp.settings import FilterGroup
 
 log = logging.getLogger(__name__)
 
-MERGE_VERSION = 2  # 2: background matching between files
+MERGE_VERSION = 3  # 2: background matching between files; 3: separate tile groups
 MERGED_DIR = "merged"
 TAPER_PIXELS = 64.0  # full-resolution mosaic pixels over which a file's weight rises to full
 TAPER_FLOOR = 0.02  # weight at the very edge (never 0, so a lone file still counts)
@@ -106,7 +106,9 @@ def background_offsets(tiles: list[AlignedLayer]) -> list[float]:
     The file with the lowest background (5th percentile) keeps its level. Files are joined
     one at a time through the largest remaining overlap with a file already matched
     (a maximum spanning tree), each shifted so the median difference in that overlap is 0.
-    Files that overlap no matched file keep their level.
+    Files that overlap no matched file (another group of tiles elsewhere) are put on the same
+    sky level: the group's lowest-background file is shifted so its 5th percentile equals the
+    reference file's, and the rest of the group is matched to it through overlaps.
     """
     n = len(tiles)
     if n < 2:
@@ -132,7 +134,12 @@ def background_offsets(tiles: list[AlignedLayer]) -> list[float]:
             if best is None or count > best[0]:
                 best = (count, i, j, med)
         if best is None:
-            break
+            rest = [k for k in range(n) if offsets[k] is None]
+            if not rest:
+                break
+            k = min(rest, key=lambda k: lows[k])  # start of a separate group of tiles
+            offsets[k] = lows[k] - lows[ref] if np.isfinite(lows[k]) else 0.0
+            continue
         _, i, j, med = best  # med = median(d_i − d_j)
         if offsets[i] is None:  # match i to j: d_i − s_i = d_j − s_j
             offsets[i] = med + offsets[j]

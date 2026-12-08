@@ -41,14 +41,16 @@ def _known(f: Filter) -> bool:
 class Palette:
     kind: str
     filters: tuple[Filter, ...]  # present in the target, known, by pivot wavelength
+    span: tuple[float, float] = (0.0, 1.0)  # part of the blue (0) → red (1) scale used
 
     @classmethod
-    def for_filters(cls, present: Iterable[Filter], kind: str = DEFAULT_PALETTE) -> Palette:
+    def for_filters(cls, present: Iterable[Filter], kind: str = DEFAULT_PALETTE,
+                    span: tuple[float, float] = (0.0, 1.0)) -> Palette:
         if kind not in PALETTES:
             raise ValueError(f"unknown palette {kind!r}; valid: {', '.join(PALETTES)}")
         unique = {f.name: f for f in present if _known(f)}
         ordered = tuple(sorted(unique.values(), key=lambda f: (f.pivot_nm, f.name)))
-        return cls(kind, ordered)
+        return cls(kind, ordered, (float(span[0]), float(span[1])))
 
     def position(self, f: Filter) -> float | None:
         """0–1 position of ``f`` on the blue→red scale, or None if it cannot be placed."""
@@ -72,9 +74,10 @@ class Palette:
     def colour(self, f: Filter) -> RGB:
         if self.kind == TABLE or not _known(f):
             return f.colour  # unknown filters keep the documented neutral grey
+        t0, t1 = self.span
         if len(self.filters) < 2:
-            return WHITE
-        return hue_colour(self.position(f))
+            return WHITE if self.span == (0.0, 1.0) else hue_colour((t0 + t1) / 2)
+        return hue_colour(t0 + (t1 - t0) * self.position(f))
 
     def table(self) -> list[tuple[Filter, RGB]]:
         return [(f, self.colour(f)) for f in self.filters]

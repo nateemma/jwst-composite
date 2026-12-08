@@ -1,93 +1,237 @@
-"""Luminance–colour (LRGB) combination on linear planar images (research.md R1–R3).
+"""Colour steps of the background and composite, on linear planar (3, H, W) images.
 
-Brightness comes from the background ``B``; colour is the chromaticity of the colour image
-``C`` (``C / mean(C)``), applied with a per-pixel strength ``w`` from the colour signal:
+Background (specs/003-colour-balance/research.md R1–R2): the NIRCam sum is white-balanced so
+typical emission is neutral (``balance_factors``), then its chroma is raised by ``saturation``,
+falling back to 1 towards the highlights so bright cores stay neutral (``saturate``).
 
-    out_c = (1 − w)·B_c + w·L_B·(1 + k·(C_c / L_C − 1))
+Composite (R3–R4): MIRI emission above its own sky (``emission``) is added to the background
+in warm colours; the result keeps the background's brightness and takes the colour of the sum:
 
-so ``mean_c(out) = L_B`` everywhere (Constitution v1.2.0, Principles I–II).
+    out = (B + M) · L_B / L_(B+M)        (L = channel mean)
+
+so ``mean_c(out) = L_B`` everywhere (Constitution Principles I–II).
 """
 
 from __future__ import annotations
 
 import numpy as np
+from astropy.stats import sigma_clipped_stats
 
-from jwstcomp.stretch import percentile_or, run_strips, sample_positive
+from scipy import ndimage
 
-SIGNAL_SOFTNESS = 10.0  # asinh rise of the strength map between the low and high percentiles
-MAX_CHROMA = 3.0  # with mean-normalised chroma, a pure primary reaches 3
+from jwstcomp.stretch import block_reduce, percentile_or, run_strips, sample_positive
+
 STRIP_ROWS = 512
+BALANCE_PERCENTILE = 95.0  # each channel's level here is made equal
+HIGHLIGHT_FADE = (0.3, 1.0)  # saturation falls back to 1 as luminance (white = 1) rises lo → hi
+SKY_CLIP_SIGMA = 2.5
+EMISSION_RAMP = (0.5, 1.5)  # MIRI colour: none below 0.5×, full above 1.5× the threshold
+MIRI_MATCH_PERCENTILE = 95.0  # MIRI brightness is matched to the background's at this level
 
 
-def signal_limits(lum_c: np.ndarray, footprint: np.ndarray | None,
-                  percentiles: tuple[float, float]) -> tuple[float, float]:
-    """(lo, hi) colour luminance at the given percentiles of its positive values."""
-    sample = sample_positive(lum_c, footprint)
-    lo = float(percentile_or(sample, percentiles[0], 0.0))
-    hi = float(percentile_or(sample, percentiles[1], 1.0))
-    if not hi > lo:
-        hi = lo + max(abs(lo), 1e-12)
-    return lo, hi
+def _strips(h: int) -> list[tuple[int, int]]:
+    return [(y0, min(y0 + STRIP_ROWS, h)) for y0 in range(0, h, STRIP_ROWS)]
 
 
-def strength_map(lum_c: np.ndarray, footprint: np.ndarray | None, lo: float, hi: float) -> np.ndarray:
-    """Colour strength 0–1: 0 at or below ``lo``, 1 at or above ``hi``, asinh between;
-    0 outside ``footprint``. Monotonic in ``lum_c``."""
-    x = (np.asarray(lum_c, dtype=np.float32) - np.float32(lo)) * np.float32(SIGNAL_SOFTNESS / (hi - lo))
-    np.clip(x, 0.0, SIGNAL_SOFTNESS, out=x)
-    np.arcsinh(x, out=x)
-    x *= np.float32(1.0 / np.arcsinh(SIGNAL_SOFTNESS))
-    if footprint is not None:
-        x[~footprint] = 0.0
-    return x
+def smoothstep(x: np.ndarray) -> np.ndarray:
+    x = np.clip(x, 0.0, 1.0)
+    return x * x * (3.0 - 2.0 * x)
 
 
-def chroma_gain(chroma: np.ndarray, strength: float) -> np.ndarray:
-    """Per-pixel saturation factor ``k`` for (3, …) mean-normalised ``chroma``.
-
-    ``k = strength``, reduced where needed so that ``1 + k·(chroma − 1)`` stays within
-    [0, MAX_CHROMA]: the colour moves towards white at constant hue and luminance, never
-    clipping one channel (research.md R2).
-    """
-    k = np.full(chroma.shape[1:], np.float32(strength), dtype=np.float32)
-    for spread, room in ((chroma.max(axis=0) - 1.0, MAX_CHROMA - 1.0), (1.0 - chroma.min(axis=0), 1.0)):
-        limit = np.full_like(k, np.inf)
-        np.divide(np.float32(room), spread, out=limit, where=spread > 0)
-        np.minimum(k, limit, out=k)
-    return k
+def balance_factors(planar: np.ndarray, footprint: np.ndarray | None,
+                    percentile: float = BALANCE_PERCENTILE) -> tuple[float, float, float]:
+    """Per-channel factors that make the channels' ``percentile`` levels equal (their mean
+    is kept). A channel without data gets 1."""
+    refs = [float(percentile_or(sample_positive(planar[c], footprint), percentile, 0.0))
+            for c in range(3)]
+    good = [r for r in refs if r > 0]
+    if not good:
+        return (1.0, 1.0, 1.0)
+    mean = float(np.mean(good))
+    return tuple(mean / r if r > 0 else 1.0 for r in refs)
 
 
-def combine(background: np.ndarray, colour: np.ndarray, colour_footprint: np.ndarray | None,
-            strength: float, percentiles: tuple[float, float], threads: int | None = None) -> np.ndarray:
-    """LRGB of planar (3, H, W) float32 ``background`` and ``colour``, in place.
+def scale_channels(planar: np.ndarray, factors, threads: int | None = None) -> np.ndarray:
+    def rows(y0, y1):
+        for c in range(3):
+            planar[c, y0:y1] *= np.float32(factors[c])
 
-    ``background`` becomes the result (and is returned); ``colour`` is overwritten. Both must
-    be ≥ 0 without NaN.
-    """
-    nch, h, _ = colour.shape
-    lum_c = colour.mean(axis=0, dtype=np.float32)
-    lo, hi = signal_limits(lum_c, colour_footprint, percentiles)
-    w = strength_map(lum_c, colour_footprint, lo, hi)
-    one = np.float32(1.0)
+    run_strips(rows, _strips(planar.shape[1]), threads)
+    return planar
+
+
+def saturate(planar: np.ndarray, k: float, fade: tuple[float, float] | None = HIGHLIGHT_FADE,
+             threads: int | None = None) -> np.ndarray:
+    """In place: move each pixel's channels away from (k > 1) or towards (k < 1) their mean,
+    keeping the mean and hue. With ``fade``, the factor returns to 1 as the mean rises from
+    fade[0] to fade[1] (white = 1), so highlights are not tinted. Where the full factor would
+    push a channel below 0, the factor is reduced to just reach 0 (no clipping)."""
+    if k == 1.0:
+        return planar
 
     def rows(y0, y1):
-        c = colour[:, y0:y1]
-        lc = lum_c[y0:y1]
-        ww = w[y0:y1]
-        safe = np.where(lc > 0, lc, one)
-        c /= safe  # chroma (mean 1 where there is colour)
-        c[:, lc <= 0] = 1.0  # no colour data: neutral
-        k = chroma_gain(c, strength)
-        c -= one
-        c *= k
-        c += one
-        c *= ww  # w · chroma'
-        b = background[:, y0:y1]
-        lb = b.mean(axis=0, dtype=np.float32)
-        b *= (one - ww)
-        c *= lb
-        b += c
+        block = planar[:, y0:y1]
+        lum = block.mean(axis=0, dtype=np.float32)
+        if fade is None:
+            kk = np.float32(k)
+        else:
+            kk = 1.0 + (k - 1.0) * (1.0 - smoothstep((lum - fade[0]) / (fade[1] - fade[0])))
+            kk = kk.astype(np.float32)
+        if k > 1.0:
+            low = block.min(axis=0)
+            room = np.full_like(lum, np.inf)
+            np.divide(lum, lum - low, out=room, where=lum > low)
+            kk = np.minimum(kk, room)
+        for c in range(3):
+            ch = block[c]
+            ch -= lum
+            ch *= kk
+            ch += lum
+            np.maximum(ch, 0.0, out=ch)  # rounding only
 
-    strips = [(y0, min(y0 + STRIP_ROWS, h)) for y0 in range(0, h, STRIP_ROWS)]
-    run_strips(rows, strips, threads)
+    run_strips(rows, _strips(planar.shape[1]), threads)
+    return planar
+
+
+def sky_level(values: np.ndarray) -> tuple[float, float]:
+    """(sky, noise) of a layer: sigma-clipped median and standard deviation of a sample."""
+    sample = values[np.isfinite(values)]
+    if sample.size == 0:
+        return 0.0, 0.0
+    _, median, std = sigma_clipped_stats(sample, sigma=SKY_CLIP_SIGMA, maxiters=10)
+    return float(median), float(std)
+
+
+def emission(values: np.ndarray, sky: float, noise: float, n_sigma: float,
+             ramp: tuple[float, float] = EMISSION_RAMP) -> np.ndarray:
+    """Signal above the sky, faded in smoothly: 0 below sky + ramp[0]·n·noise, the full
+    excess above sky + ramp[1]·n·noise. NaN → 0."""
+    excess = np.nan_to_num(np.asarray(values, dtype=np.float32) - np.float32(sky), nan=0.0)
+    np.maximum(excess, 0.0, out=excess)
+    width = n_sigma * noise
+    if width > 0:
+        excess *= smoothstep((excess - ramp[0] * width) / ((ramp[1] - ramp[0]) * width))
+    return excess
+
+
+def match_gain(background: np.ndarray, miri: np.ndarray, both: np.ndarray,
+               percentile: float = MIRI_MATCH_PERCENTILE) -> float:
+    """Factor that brings MIRI's ``percentile`` luminance to the background's, where both
+    have data (1 if either is empty)."""
+    def level(p):
+        step = max(1, p[0].size // 2_000_000)
+        lum = sum(p[c].reshape(-1)[::step] for c in range(3)) / np.float32(3)
+        lum = lum[both.reshape(-1)[::step]]
+        lum = lum[lum > 0]
+        return float(np.percentile(lum, percentile)) if lum.size else 0.0
+
+    lb, lm = level(background), level(miri)
+    return lb / lm if lb > 0 and lm > 0 else 1.0
+
+
+def overlay(background: np.ndarray, miri: np.ndarray, threads: int | None = None,
+            fade: tuple[float, float] | None = None,
+            compression: np.ndarray | None = None) -> np.ndarray:
+    """In place: ``background`` becomes (B + M)·L_B/L_(B+M); ``miri`` is overwritten.
+    Where B + M is black the background is kept. With ``fade``, the MIRI colour gives way to
+    the background's own colour as L_B rises from fade[0] to fade[1] (white = 1), so bright
+    cores keep the background's (neutral) colour. Luminance is L_B either way. If the
+    background was highlight-compressed, pass the factor (``compression``) so the fade uses
+    the brightness before compression."""
+    def rows(y0, y1):
+        b = background[:, y0:y1]
+        s = miri[:, y0:y1]
+        lb = b.mean(axis=0, dtype=np.float32)
+        s += b
+        ls = s.mean(axis=0, dtype=np.float32)
+        ratio = np.divide(lb, ls, out=np.zeros_like(lb), where=ls > 0)
+        keep = ls <= 0
+        h = None
+        if fade is not None:
+            lf = lb if compression is None else lb / compression[y0:y1]
+            h = smoothstep((lf - fade[0]) / (fade[1] - fade[0])).astype(np.float32)
+            if len(fade) > 2:
+                h *= np.float32(fade[2])  # share of the MIRI colour removed at full fade
+        for c in range(3):
+            np.multiply(s[c], ratio, out=s[c])
+            s[c][keep] = b[c][keep]
+            if h is not None:
+                s[c] += h * (b[c] - s[c])
+            b[c] = s[c]
+
+    run_strips(rows, _strips(background.shape[1]), threads)
     return background
+
+
+HIGHLIGHT_KNEE = 0.2  # large-scale luminance (white = 1) above which highlights are compressed
+HIGHLIGHT_SCALE = 128.0  # Gaussian sigma (full-resolution pixels) of the "large scale"
+HIGHLIGHT_POWER = 0.5  # large-scale brightness above the knee grows as (G/knee)^power
+
+
+def compress_highlights(planar: np.ndarray, knee: float = HIGHLIGHT_KNEE,
+                        sigma_px: float = HIGHLIGHT_SCALE, threads: int | None = None,
+                        power: float = HIGHLIGHT_POWER) -> np.ndarray | None:
+    """In place: lower the large-scale brightness of bright regions (galaxy cores, nebula
+    cores) while keeping their fine structure, so they keep gradation instead of flattening
+    at white. G = luminance blurred by ``sigma_px``; where G > knee every channel is scaled by
+    knee·(G/knee)^power / G (continuous at the knee; power 0 would flatten, 1 does nothing). One factor per
+    pixel for all channels: hue and saturation are unchanged. Returns the per-pixel factor
+    (None if nothing was compressed)."""
+    h, w = planar.shape[1:]
+    lum = planar.mean(axis=0, dtype=np.float32)
+    n = max(1, int(sigma_px // 8))
+    small = block_reduce(lum, n) if n > 1 else lum
+    del lum
+    small = ndimage.gaussian_filter(np.nan_to_num(small, nan=0.0).astype(np.float32), sigma_px / n)
+    factor_small = np.ones_like(small)
+    over = small > knee
+    factor_small[over] = (small[over] / knee) ** (power - 1.0)
+    if not over.any():
+        return None
+    zoom = (h / small.shape[0], w / small.shape[1])
+    factor = ndimage.zoom(factor_small, zoom, order=1, grid_mode=True, mode="nearest")[:h, :w]
+    if factor.shape != (h, w):  # rounding: pad with edge values
+        factor = np.pad(factor, ((0, h - factor.shape[0]), (0, w - factor.shape[1])), mode="edge")
+
+    def rows(y0, y1):
+        f = factor[y0:y1]
+        for c in range(3):
+            planar[c, y0:y1] *= f
+
+    run_strips(rows, _strips(h), threads)
+    return factor
+
+
+LUMINANCE_MATCH_PERCENTILE = 99.0  # the luminance image is scaled to the colour image's level here
+
+
+def replace_luminance(planar: np.ndarray, footprint: np.ndarray, lum: np.ndarray,
+                      lum_footprint: np.ndarray, threads: int | None = None) -> np.ndarray:
+    """In place: give ``planar`` the brightness of ``lum`` (a monochrome image of other
+    filters) and keep its own colour. ``lum`` is first scaled so its 99th percentile equals
+    that of ``planar``'s luminance where both have data. Pixels without colour (black) take
+    ``lum`` as neutral grey; pixels outside ``lum_footprint`` are unchanged."""
+    both = footprint & lum_footprint
+    step = max(1, both.size // 2_000_000)
+    sel = both.reshape(-1)[::step]
+    own = sum(planar[c].reshape(-1)[::step] for c in range(3))[sel] / np.float32(3)
+    mono = lum.reshape(-1)[::step][sel]
+    own, mono = own[own > 0], mono[mono > 0]
+    if own.size == 0 or mono.size == 0:
+        return planar
+    gain = np.float32(np.percentile(own, LUMINANCE_MATCH_PERCENTILE)
+                      / np.percentile(mono, LUMINANCE_MATCH_PERCENTILE))
+
+    def rows(y0, y1):
+        b = planar[:, y0:y1]
+        target = np.maximum(lum[y0:y1], 0) * gain
+        lb = b.mean(axis=0, dtype=np.float32)
+        ok = lum_footprint[y0:y1]
+        ratio = np.divide(target, lb, out=np.ones_like(lb), where=(lb > 0) & ok)
+        grey = ok & (lb <= 0)
+        for c in range(3):
+            b[c] *= ratio
+            b[c][grey] = target[grey]
+
+    run_strips(rows, _strips(planar.shape[1]), threads)
+    return planar

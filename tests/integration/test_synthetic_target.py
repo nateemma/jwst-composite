@@ -31,8 +31,9 @@ def test_align_produces_one_shared_grid_without_masks(synthetic_target):
     assert len({tuple(a.grid_shape) for a in aligned.values()}) == 1
     for a in aligned.values():
         finite = a.data[np.isfinite(a.data)]
-        assert finite.min() >= 0.0 and finite.max() <= 1.0
+        assert finite.min() >= 0.0  # 99.5th percentile → 1; brighter cores are kept above 1
         assert not hasattr(a, "mask")
+    assert max(np.nanmax(a.data) for a in aligned.values()) > 1.0
     # both tiles of one filter share one brightness scaling (merge relies on it)
     clips = {a.clip for a in aligned.values() if a.filter.name == "F1130W"}
     assert len(clips) == 1
@@ -64,8 +65,10 @@ def test_merged_tiles_cover_union_and_average_overlap(synthetic_target):
     np.testing.assert_array_equal(np.isfinite(m), fps[0] | fps[1])
     both = fps[0] & fps[1]
     assert both.sum() > 20
-    lo = np.minimum(tiles[0].full_data(), tiles[1].full_data())[both]
-    hi = np.maximum(tiles[0].full_data(), tiles[1].full_data())[both]
+    off = merge.background_offsets(tiles)  # tiles are first put on one background level
+    a, b = (np.fmax(t.full_data() - np.float32(o), 0) for t, o in zip(tiles, off))
+    lo = np.minimum(a, b)[both]
+    hi = np.maximum(a, b)[both]
     assert ((m[both] >= lo - 1e-6) & (m[both] <= hi + 1e-6)).all()  # an average, never a sum
 
 
@@ -89,8 +92,11 @@ def test_lone_filter_keeps_its_hue_in_the_background(synthetic_target):
     f444 = np.isfinite(aligned["jw09999-o001_t001_nircam_clear-f444w"].full_data())
     alone = f200 & ~f444 & (bg.max(axis=2) > 1e-4)
     assert alone.sum() > 5
-    err = hue_distance(hue_deg(bg[alone]), hue_deg(np.array(pal.colour(FILTERS["F200W"]))))
-    assert err.max() < 0.5
+    # white balance shifts each filter's colour, but one filter alone has one hue everywhere
+    hues = hue_deg(bg[alone])
+    assert hue_distance(hues, np.median(hues)).max() < 0.5
+    # and it stays on the blue side of F444W, as in the palette
+    assert hue_distance(np.median(hues), hue_deg(np.array(pal.colour(FILTERS["F200W"])))) < 60
 
 
 def test_strong_miri_signal_colours_the_composite_red(synthetic_target):

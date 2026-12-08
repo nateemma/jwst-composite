@@ -25,23 +25,25 @@ EXPOSURES = [
 def test_defaults_without_file(tmp_path):
     s = settings.load(tmp_path, EXPOSURES)
     assert s == Settings()
-    assert s.colour_signal == (50.0, 99.0) and s.crop == "nircam" and s.palette == "rank"
+    assert (s.saturation, s.miri_strength, s.miri_threshold) == (1.6, 1.5, 3.0)
+    assert s.stretch.soft == 0.04 and s.crop == "nircam" and s.palette == "rank"
 
 
 def test_every_key_parsed():
     s = settings.parse({
         "exclude": ["T1_MIRI_F770W_i2d.fits", "f2100w"],
         "filter_weight": {"f444w": 0.5, "F770W": 2},
-        "colour_strength": 1.5,
-        "colour_signal": [40, 98],
-        "stretch": {"soft": 0.2, "white_percentile": 99.5, "black_percentile": 5},
+        "saturation": 1.2,
+        "miri_strength": 0.5,
+        "miri_threshold": 2,
+        "stretch": {"soft": 0.2, "white_percentile": 99.5, "black_percentile": 5, "highlights": 0.7},
         "crop": "data",
         "palette": "table",
     }, EXPOSURES)
     assert s.exclude == ("t1_miri_f770w", "F2100W")
     assert s.filter_weight == {"F444W": 0.5, "F770W": 2.0}
-    assert s.colour_strength == 1.5 and s.colour_signal == (40.0, 98.0)
-    assert s.stretch == settings.Stretch(0.2, 99.5, 5.0)
+    assert (s.saturation, s.miri_strength, s.miri_threshold) == (1.2, 0.5, 2.0)
+    assert s.stretch == settings.Stretch(0.2, 99.5, 5.0, 0.7)
     assert (s.crop, s.palette) == ("data", "table")
 
 
@@ -51,19 +53,20 @@ def test_all_errors_reported_together():
             "bogus": 1,
             "exclude": ["nope"],
             "filter_weight": {"F150W": 1, "F444W": 9},
-            "colour_strength": -1,
-            "colour_signal": [90, 10],
+            "saturation": -1,
+            "miri_strength": 9,
+            "colour_signal": [50, 99],
             "stretch": {"soft": 0, "gamma": 2},
             "crop": "square",
             "palette": "rainbow",
         }, EXPOSURES)
     text = "\n".join(exc.value.errors)
     for fragment in ("unknown key 'bogus'", "'nope' is not a file or filter",
-                     "'F150W' is not a filter", "filter_weight F444W 9", "colour_strength -1",
-                     "colour_signal low (90) must be below", "stretch soft 0", "unknown key 'gamma'",
+                     "'F150W' is not a filter", "filter_weight F444W 9", "saturation -1",
+                     "miri_strength 9", "'colour_signal' was replaced by miri_threshold", "stretch soft 0", "unknown key 'gamma'",
                      "unknown crop", "unknown palette"):
         assert fragment in text, fragment
-    assert len(exc.value.errors) == 10
+    assert len(exc.value.errors) == 11
 
 
 def test_invalid_yaml_and_non_mapping(tmp_path):
@@ -76,9 +79,9 @@ def test_invalid_yaml_and_non_mapping(tmp_path):
 
 
 def test_load_records_path(tmp_path):
-    (tmp_path / "jwstcomp.yaml").write_text("colour_strength: 0.5\n")
+    (tmp_path / "jwstcomp.yaml").write_text("saturation: 0.5\n")
     s = settings.load(tmp_path, EXPOSURES)
-    assert s.path == tmp_path / "jwstcomp.yaml" and s.colour_strength == 0.5
+    assert s.path == tmp_path / "jwstcomp.yaml" and s.saturation == 0.5
 
 
 def test_groups_sorted_by_wavelength_and_exclusions():
@@ -116,3 +119,11 @@ def test_legacy_config_detection(tmp_path):
     (tmp_path / "config_nircam.yaml").write_text("name: y\n")
     (tmp_path / "jwstcomp.yaml").write_text("{}\n")
     assert [p.name for p in settings.legacy_configs(tmp_path)] == ["config.yaml", "config_nircam.yaml"]
+
+
+def test_luminance_option(tmp_path):
+    s = settings.parse({"luminance": "short"}, [])
+    assert s.luminance == "short"
+    assert settings.Settings().luminance == "all"
+    with pytest.raises(settings.SettingsError, match="luminance"):
+        settings.parse({"luminance": "bright"}, [])

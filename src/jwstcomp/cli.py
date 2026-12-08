@@ -95,12 +95,19 @@ def cmd_filters(target: Path | None = None) -> int:
         except settings.SettingsError as exc:
             _print_errors(exc.errors)
             return EXIT_INVALID
-        present = [g.filter for g in settings.filter_groups(exposures, s)]
-        rank, table = Palette.for_filters(present, "rank"), Palette.for_filters(present, "table")
-        print(f"{target}: {len(rank.filters)} filters, shortest → longest")
-        print(f"{'filter':8} {'instrument':10} {'pivot':>7}  {'rank (default)':20}  table")
-        for f in rank.filters:
-            print(f"{f.name:8} {f.instrument:10} {f.pivot_nm:7.0f}  {_rgb(rank.colour(f)):20}  {_rgb(table.colour(f))}")
+        groups = settings.filter_groups(exposures, s)
+        rank = {}
+        for part, pal in (("background", settings.palette(groups, s)),
+                          ("overlay", settings.overlay_palette(groups, s))):
+            for f in pal.filters:
+                rank[f.name] = (part, pal.colour(f))
+        present = [g.filter for g in groups]
+        table = Palette.for_filters(present, "table")
+        print(f"{target}: {len(present)} filters, shortest → longest")
+        print(f"{'filter':8} {'instrument':10} {'pivot':>7}  {'used in':10}  {'rank (default)':20}  table")
+        for f in sorted(present, key=lambda f: f.pivot_nm):
+            part, colour = rank.get(f.name, ("-", f.colour))
+            print(f"{f.name:8} {f.instrument:10} {f.pivot_nm:7.0f}  {part:10}  {_rgb(colour):20}  {_rgb(table.colour(f))}")
         return EXIT_OK
 
     print(f"{'filter':8} {'instrument':10} {'min':>7} {'pivot':>7} {'max':>7}  table colour (r, g, b)")

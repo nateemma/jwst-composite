@@ -8,37 +8,46 @@ The colour of each filter in the final image MUST be a deterministic function of
 of the set of filters present in the target, MUST preserve wavelength order, and MUST survive
 composition without hue drift.
 
-- Default palette (wavelength rank): the filters present in a target are ordered by pivot
-  wavelength and spread evenly over hue from blue (shortest) to red (longest) at a fixed
-  saturation. A filter not present in the target is placed by log-wavelength interpolation
-  between its neighbours; a target with a single filter is shown in white.
+- Default palette (wavelength rank): the filters of a palette are ordered by pivot wavelength
+  and spread evenly over its hue span at a fixed saturation. The background palette spans blue
+  (shortest) to red (longest) and holds the background filters (NIRCam, or all filters if there
+  is no NIRCam). The overlay palette holds the remaining (MIRI) filters over the warm end of the
+  scale (yellow → red), so mid-infrared emission always reads as warm on top of the background.
+  A filter not present is placed by log-wavelength interpolation between its neighbours; a
+  palette with a single filter uses white (full span) or the middle of its span.
 - The filter table's hand-made colours remain available as an explicit per-config choice
   (`palette: table`); no other source of filter colours is permitted.
-- Wavelength order MUST be preserved: a shorter-wavelength filter is never assigned a redder hue
-  than a longer-wavelength filter in the same palette.
+- Wavelength order MUST be preserved within each palette: a shorter-wavelength filter is never
+  assigned a redder hue than a longer-wavelength filter of the same palette. Across the two
+  palettes the order is by role (background, then warm overlay), not by hue.
+- A white balance (one constant factor per channel, the same for every pixel) and a chroma gain
+  (channels moved away from their mean at constant mean and hue, fading to none in the
+  highlights) MAY be applied to a combined image before stretching. The chroma gain MUST be
+  limited per pixel so that no channel is clipped.
 - Each filter contributes `intensity × filter colour`; contributions are combined additively
   (or in a perceptual space such as Oklab with circular hue handling), never by averaging hue
   as a linear number or by interpolating complementary colours in RGB.
-- Brightness stretches MUST act on total intensity and scale R, G and B by the same factor
-  (Lupton-style), so stretching changes brightness but not hue or saturation.
+- Brightness stretches MUST scale R, G and B by the same factor (Lupton-style), driven by the
+  pixel's intensity (channel mean or brightest channel), so stretching changes brightness but
+  not hue or saturation.
 - Colour maps MUST NOT encode hue changes into the dark end of the ramp (dimmed orange reads as
   brown); faint signal is dim, not a different colour.
 - If masks are used, they gate where a layer appears and MUST NOT carry arbitrary per-source
   intensity (segmentation maps become binary, label > 0). The default flow uses no masks.
 - Luminance–colour (LRGB) composition is permitted: brightness may come from one composite (the
-  luminance source) and colour from the additive combination of filters above. The colour is
-  then applied as chromaticity only (RGB divided by its luminance), so it never adds brightness.
-  Its strength may fall, by a monotonic function of the colour data's signal, towards the
-  luminance source's own chromaticity; the mix is a straight line between the two
-  chromaticities at constant luminance. Saturation limits MUST move a colour towards white at
-  constant hue and luminance, never clip single channels.
+  luminance source) and colour from an additive combination (here: the luminance source plus
+  overlay emission). The colour is applied as chromaticity only (RGB divided by its luminance),
+  so it never adds brightness. Overlay filters contribute only their signal above their own sky
+  level, faded in by a monotonic function of that signal.
 
 Rationale: the purpose of the project is that colour encodes wavelength. Muddy or brown output
 means that information has been destroyed. Spreading the target's own filters over the full hue
 range (chosen 2026-12-07 after comparing NGC628 renders) keeps wavelength order while giving the
 most contrast; the hand-made table clustered the common NIRCam filters between cyan and yellow. LRGB
 (adopted 2026-12-08 after CassiopeiaA renders) keeps diffuse emission that segmentation masks drop
-and stops highlights summing to white where many filters overlap.
+and stops highlights summing to white where many filters overlap. The white-balanced background
+and warm MIRI overlay (adopted 2026-12-08 after NGC7320, CassiopeiaA and NGC628 renders) recover
+the colour detail that an unbalanced rank palette averaged away into a cyan cast.
 
 ### II. Linear Float Data Path
 
@@ -146,4 +155,4 @@ Versioning follows semantic versioning:
 Every plan and review checks compliance with the Core Principles. Any deviation MUST be
 justified in the plan's Complexity Tracking table; unjustified complexity is rejected.
 
-**Version**: 1.2.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-08
+**Version**: 2.0.0 | **Ratified**: 2026-12-07 | **Last Amended**: 2026-12-08

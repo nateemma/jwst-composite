@@ -73,3 +73,13 @@ def test_table_palette_and_unknown_filter():
 def test_hue_colour_endpoints():
     assert hue(hue_colour(0)) == pytest.approx(240, abs=0.5)
     assert hue(hue_colour(1)) == pytest.approx(0, abs=0.5)
+
+
+def test_span_keeps_wavelength_order_within_warm_range():
+    miri = [FILTERS[n] for n in ("F560W", "F770W", "F1130W", "F2100W")]
+    pal = Palette.for_filters(miri, span=(0.72, 1.0))
+    assert pal.colour(miri[0]) == hue_colour(0.72) and pal.colour(miri[-1]) == hue_colour(1.0)
+    hues = [hue_deg(np.array(pal.colour(f))) for f in miri]
+    assert all(a > b for a, b in zip(hues, hues[1:]))  # shorter is never redder
+    single = Palette.for_filters(miri[:1], span=(0.72, 1.0))
+    assert single.colour(miri[0]) == hue_colour(0.86)

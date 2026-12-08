@@ -179,7 +179,8 @@ def test_filters_command_shows_target_palette_after_exclusions(synthetic_target,
     assert cli.main(["filters", str(synthetic_target)]) == 0
     lines = [l for l in capsys.readouterr().out.splitlines() if l.startswith("F")]
     assert [l.split()[0] for l in lines] == ["F200W", "F444W", "F1130W"]
-    assert "(0.15, 0.15, 1.00)" in lines[0] and "(1.00, 0.15, 0.15)" in lines[-1]  # blue → red
+    assert "(0.15, 0.15, 1.00)" in lines[0] and "(1.00, 0.15, 0.15)" in lines[1]  # NIRCam blue → red
+    assert "overlay" in lines[2] and "(1.00, 0.63, 0.15)" in lines[2]  # one MIRI filter: orange
     settings_file(synthetic_target, "exclude: [F444W]\n")
     assert cli.main(["filters", str(synthetic_target)]) == 0
     lines = [l for l in capsys.readouterr().out.splitlines() if l.startswith("F")]

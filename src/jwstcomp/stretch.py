@@ -8,12 +8,15 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 
-def clip_scale(data: np.ndarray, lo: float, hi: float) -> np.ndarray:
-    """Linearly map ``lo`` → 0 and ``hi`` → 1, clipping outside. NaN stays NaN."""
+def clip_scale(data: np.ndarray, lo: float, hi: float, clip_high: bool = True) -> np.ndarray:
+    """Linearly map ``lo`` → 0 and ``hi`` → 1, clipping below 0 and (if ``clip_high``)
+    above 1. NaN stays NaN."""
     if not np.isfinite(lo) or not np.isfinite(hi) or hi <= lo:
         raise ValueError(f"invalid clip limits lo={lo} hi={hi}")
     out = (np.asarray(data, dtype=np.float32) - np.float32(lo)) / np.float32(hi - lo)
-    return np.clip(out, 0.0, 1.0, out=out)
+    if clip_high:
+        return np.clip(out, 0.0, 1.0, out=out)
+    return np.fmax(out, 0.0, out=out)
 
 
 def block_reduce(arr: np.ndarray, n: int) -> np.ndarray:
@@ -132,6 +135,20 @@ def planar_luminance_sample(planar: np.ndarray, footprint: np.ndarray | None,
     return lum[lum > 0]
 
 
+def planar_max_sample(planar: np.ndarray, footprint: np.ndarray | None,
+                      limit: int = STATS_SAMPLE) -> np.ndarray:
+    """Like ``planar_luminance_sample``, for each pixel's brightest channel."""
+    n = planar[0].size
+    step = max(1, n // limit)
+    peak = np.max([planar[c].reshape(-1)[::step] for c in range(planar.shape[0])], axis=0)
+    if footprint is not None:
+        peak = peak[footprint.reshape(-1)[::step]]
+    return peak[peak > 0]
+
+
+DRIVES = ("mean", "max")
+
+
 def display_uint8(
     planar: np.ndarray,
     footprint: np.ndarray | None = None,
@@ -141,6 +158,7 @@ def display_uint8(
     flip: bool = True,
     threads: int | None = None,
     clamp: bool = True,
+    drive: str = "mean",
 ) -> np.ndarray:
     """``lupton_asinh`` for a planar (3, H, W) image, straight to 8-bit (H, W, 3).
 
@@ -149,15 +167,21 @@ def display_uint8(
     few strips of memory. ``planar`` is clamped to ≥ 0 (NaN → 0) in place (see
     ``clamp_planar``); pass ``clamp=False`` if that is already done, and ``planar`` is then
     only read. With ``flip``, row 0 of the output is the last FITS row (north up).
+
+    ``drive="max"`` runs the curve on each pixel's brightest channel instead of the channel
+    mean, so the white percentile is the share of pixels that reach full brightness in any
+    channel: saturated colours keep their gradation instead of flattening at 255.
     """
     if soft <= 0:
         raise ValueError("soft must be > 0")
+    if drive not in DRIVES:
+        raise ValueError(f"drive must be one of {DRIVES}")
     nch, h, w = planar.shape
     image = np.empty((h, w, 3), dtype=np.uint8)
 
     def stretch(y0, y1):
         block = planar[:, y0:y1]
-        lum = block.mean(axis=0, dtype=np.float32)
+        lum = block.max(axis=0) if drive == "max" else block.mean(axis=0, dtype=np.float32)
         factor = factor_from_limits(lum, black, white, soft)
         del lum
         peak = block.max(axis=0)
@@ -175,7 +199,8 @@ def display_uint8(
     strips = [(y0, min(y0 + DISPLAY_STRIP_ROWS, h)) for y0 in range(0, h, DISPLAY_STRIP_ROWS)]
     if clamp:
         clamp_planar(planar, threads)
-    black, white = asinh_limits(planar_luminance_sample(planar, footprint), white_percentile, black_percentile)
+    sample = (planar_max_sample if drive == "max" else planar_luminance_sample)(planar, footprint)
+    black, white = asinh_limits(sample, white_percentile, black_percentile)
     run_strips(stretch, strips, threads)
     return image
 

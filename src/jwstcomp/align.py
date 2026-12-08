@@ -27,7 +27,7 @@ from jwstcomp.stretch import clip_scale
 
 log = logging.getLogger(__name__)
 
-CLIP_PERCENTILES = (0.5, 99.5)
+CLIP_PERCENTILES = (0.5, 99.5)  # → 0 and 1; values above 1 are kept (galaxy and star cores)
 # Enclosed NaN regions up to this many mosaic pixels are saturated cores (filled white);
 # larger ones are coverage gaps (left empty).
 MAX_HOLE_PIXELS = 10_000
@@ -45,7 +45,7 @@ class MosaicGrid:
 def compute_fingerprint(exposures: list[Exposure]) -> str:
     """Identify the inputs and options that determine the aligned output."""
     h = hashlib.sha256()
-    h.update(f"format={layers.FORMAT_VERSION};clip={CLIP_PERCENTILES};holes={MAX_HOLE_PIXELS};"
+    h.update(f"format={layers.FORMAT_VERSION};clip={CLIP_PERCENTILES};high=open;holes={MAX_HOLE_PIXELS};"
              f"roundtrip=0;field={fields.MIRI_FIELD_APERTURE}".encode())
     for e in exposures:
         st = e.path.stat()
@@ -102,8 +102,9 @@ def mosaic_grid(exposures: list[Exposure], fingerprint: str) -> MosaicGrid:
 
 def fill_holes(data: np.ndarray, value: float) -> np.ndarray:
     """Set enclosed NaN regions (not touching the array border, at most MAX_HOLE_PIXELS)
-    to ``value``. These are saturated star cores; border-connected NaN is outside the
-    coverage and stays NaN. Works in the source image frame, in place."""
+    to the brightest value on their rim, or at least ``value``. These are saturated star and
+    galaxy cores; border-connected NaN is outside the coverage and stays NaN. Works in the
+    source image frame, in place."""
     nan = ~np.isfinite(data)
     if not nan.any():
         return data
@@ -113,8 +114,14 @@ def fill_holes(data: np.ndarray, value: float) -> np.ndarray:
     fill = sizes <= MAX_HOLE_PIXELS
     fill[0] = False
     fill[border] = False
-    if fill.any():
-        data[fill[labels]] = value
+    for k, box in enumerate(ndimage.find_objects(labels), start=1):
+        if box is None or not fill[k]:
+            continue
+        box = tuple(slice(max(b.start - 1, 0), b.stop + 1) for b in box)
+        hole = labels[box] == k
+        rim = ndimage.binary_dilation(hole) & ~hole & ~nan[box]
+        rim_max = float(np.max(data[box][rim])) if rim.any() else value
+        data[box][hole] = max(rim_max, value)
     return data
 
 
@@ -166,7 +173,7 @@ def align_exposure(e: Exposure, grid: MosaicGrid, clip: tuple[float, float]) -> 
     """Reproject one exposure onto the part of the mosaic it covers. Memory scales with that
     area, not with the whole mosaic."""
     data, wcs = fitsio.read_data(e.path)
-    fill_holes(data, clip[1])  # saturated cores → brightest value → 1 after scaling
+    fill_holes(data, clip[1])  # saturated cores → at least the 99.5th percentile (1 after scaling)
     field = fields.imager_field(e.path, data.shape, wcs)
     if field is not None:  # MIRI: drop coronagraph windows (not sky)
         data[~field] = np.nan
@@ -174,7 +181,7 @@ def align_exposure(e: Exposure, grid: MosaicGrid, clip: tuple[float, float]) -> 
 
     values, covered = _reproject_strips(data, wcs, grid, box, "bilinear")
     del data
-    values = clip_scale(values, *clip)
+    values = clip_scale(values, *clip, clip_high=False)
     values[~covered] = np.nan
     del covered
     return AlignedLayer(e.stem, e.filter, values, grid.wcs.slice(box), clip, grid.fingerprint,

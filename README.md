@@ -4,9 +4,9 @@
 It puts every filter on one shared sky grid, combines the files of each filter, and makes
 two images per target with no configuration:
 
-- `background.png`: the NIRCam filters combined, each in its wavelength colour;
-- `composite.png`: the background's brightness and detail, coloured by all filters (NIRCam
-  and MIRI) wherever they have signal.
+- `background.png`: the NIRCam filters combined, each in its wavelength colour, white-balanced;
+- `composite.png`: the background with MIRI emission added in warm colours wherever MIRI has
+  signal, at the background's brightness.
 
 Each target lives in its own directory (`NGC628/`, `M16/`, …). That directory holds the
 downloaded FITS files, the intermediates the pipeline writes, an optional settings file and
@@ -105,33 +105,37 @@ plus the merged layer of a filter whose exclusions changed. Alignment is never r
 
 ## How colour works
 
-- **Colour encodes wavelength.** By default (`palette: rank`) the filters present in a target
-  are ordered by wavelength and spread evenly from blue (shortest) through cyan, green and
-  yellow to red (longest). Every filter gets a distinct, vivid colour, whichever instruments
-  and filters the target has. `jwstcomp filters NGC628` shows the result:
-
-  ```
-  F200W blue · F300M sky blue · F335M cyan · F360M sea green · F560W green ·
-  F770W yellow-green · F1000W yellow · F1130W orange · F2100W red
-  ```
+- **Colour encodes wavelength**, in two palettes. By default (`palette: rank`) the background
+  filters (NIRCam) are ordered by wavelength and spread evenly from blue (shortest) through
+  cyan, green and yellow to red (longest). The MIRI filters are spread the same way over the
+  warm end only, yellow to red, so mid-infrared emission (dust, hot gas) always reads as warm
+  on top of the NIRCam colours. `jwstcomp filters NGC628` shows each filter's palette and
+  colour.
 
   A filter's colour therefore depends on which other filters the target has. To use fixed
   colours instead, set `palette: table` in `jwstcomp.yaml`: these are the hand-picked colours
   in the filter table (`jwstcomp filters`, defined in `src/jwstcomp/filters.py`).
 - A filter's layer is `brightness × filter colour`. Faint emission is dim, but it keeps the
-  filter's hue and saturation. It never shifts toward brown.
+  filter's hue. It never shifts toward brown.
 - **Background**: the NIRCam filters are added together, each in its colour, before any
-  stretching. (A target with no NIRCam data uses all its filters.)
+  stretching. (A target with no NIRCam data uses all its filters.) The sum is then
+  white-balanced: each colour channel is scaled so that typical emission comes out neutral,
+  instead of taking a cast from the palette. What remains is real colour: how each part of the
+  image differs between filters (red distant galaxies, bluer young stars). Finally the colours
+  are made more vivid (`saturation`, default 1.6), less so towards the highlights, so bright
+  cores stay neutral instead of tinted.
 - **Composite** (luminance + colour, as in astrophotography "LRGB"): the brightness of every
-  pixel is the background's. The colour comes from all filters added together, divided by
-  their own brightness so that only the hue and saturation are used. How strongly that
-  colour replaces the background's own colour depends on the colour signal: none at the
-  sky level (the median), full at the brightest 1%. So faint diffuse emission keeps its
-  structure from NIRCam and picks up MIRI colour where MIRI sees it, noise adds no colour
-  cast, and highlights where many filters overlap are not pushed to white.
-- At the end, **one** asinh stretch per image brightens faint detail. It multiplies the
-  three colour channels of each pixel by the same factor, so colours are kept exactly. Both
-  images use the same stretch, so the composite is exactly as bright as the background.
+  pixel is the background's. The colour is that of the background plus the MIRI emission.
+  For each MIRI filter, only its signal clearly above its own sky (`miri_threshold`, default
+  3 noise sigmas, faded in gradually) counts, so tile edges and sky noise add no colour. Where
+  MIRI is faint the composite looks like the background; where it is strong, it turns warm.
+- At the end, **one** asinh stretch per image brightens faint detail. It multiplies the three
+  colour channels of each pixel by the same factor, so colours are kept exactly. The curve is
+  driven by each pixel's brightest channel, so only the brightest 0.2 % of pixels reach full
+  brightness in any channel: vivid highlights keep their gradation instead of going flat.
+  Before that, the large-scale brightness of bright regions (galaxy and nebula cores) is
+  compressed while their fine structure is kept (`stretch: highlights`), so cores show detail
+  instead of a white blob, and in the composite their colour stays the background's.
 
 ### Cropping
 
@@ -153,22 +157,26 @@ exclude:                          # files (stem, with or without _i2d.fits) or w
 - F2550W
 filter_weight:                    # scale a filter in both images (0–5, default 1)
   F770W: 0.5
-colour_strength: 1.0              # colour saturation in the composite (0–3)
-colour_signal: [50, 99]           # colour-brightness percentiles: no colour → full colour
+saturation: 1.6                   # background colour vividness (0–3; 1 = as balanced)
+miri_strength: 1.5                # how strongly MIRI colours the composite (0–5; 0 = off)
+miri_threshold: 3                 # MIRI must exceed its sky by this many noise sigmas (0–10)
+luminance: all                    # brightness from: all (NIRCam) or short (F090W–F200W only)
 stretch:
-  soft: 0.1                       # asinh softening; smaller = brighter faint detail
-  white_percentile: 99.8          # brightness percentile mapped to white
+  soft: 0.04                      # asinh softening; smaller = brighter faint detail
+  white_percentile: 99.8          # share of pixels below full brightness in any channel
   black_percentile: 10            # brightness percentile mapped to black (hides sky noise)
+  highlights: 0.5                 # compress bright cores to keep their detail (0.1–1; 1 = off)
 crop: nircam                      # nircam (default), data or none
 palette: rank                     # rank (default) or table
 ```
 
 Names are case-insensitive. The pipeline never writes or changes this file. The full
-description is in `specs/002-lrgb-tile-merge/contracts/settings.md`.
+description is in `specs/003-colour-balance/contracts/settings.md`.
 
-Tips: raise `colour_signal`'s first number if faint areas pick up a colour cast from noise;
-lower it to colour more of the diffuse emission. A filter weight of 0 removes the filter from
-both images but keeps the other filters' colours as they were.
+Tips: if MIRI tile edges or noise tint the composite, raise `miri_threshold`; to colour more
+faint dust, lower it or raise `miri_strength`. For more natural colours, lower `saturation`.
+A filter weight of 0 removes the filter from both images but keeps the other filters' colours
+as they were.
 
 ### Old layer configs
 

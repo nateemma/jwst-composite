@@ -71,9 +71,16 @@ def test_background_offsets_match_overlapping_tiles():
     a = tile("a", (0, 0), (40, 50), 0.10)
     b = tile("b", (10, 20), (40, 50), 0.45)  # same sky, higher pedestal
     c = tile("c", (30, 60), (30, 20), 0.30)  # overlaps only b
-    d = tile("d", (50, 0), (10, 10), 0.90)  # overlaps nothing: keeps its level
+    d = tile("d", (50, 0), (10, 10), 0.90)  # overlaps nothing: put on a's sky level
     off = merge.background_offsets([a, b, c, d])
-    np.testing.assert_allclose(off, [0.0, 0.35, 0.20, 0.0], atol=1e-6)
+    np.testing.assert_allclose(off, [0.0, 0.35, 0.20, 0.80], atol=1e-6)
+
+
+def test_separate_tile_groups_share_sky_level():
+    a, b = tile("a", (0, 0), (20, 30), 0.1), tile("b", (10, 20), (20, 30), 0.3)
+    c, d = tile("c", (40, 0), (20, 30), 0.7), tile("d", (40, 20), (20, 30), 0.5)
+    off = merge.background_offsets([a, b, c, d])
+    np.testing.assert_allclose(off, [0.0, 0.2, 0.6, 0.4], atol=1e-6)
 
 
 def test_offset_tiles_merge_without_seam():
