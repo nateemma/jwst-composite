@@ -64,6 +64,15 @@ def _merged_missing(plan: Plan, preview) -> list[str]:
             if not merge.merged_path(plan.target, g.name, preview).exists()]
 
 
+def _merged_stale(plan: Plan, preview) -> list[str]:
+    """Filters whose merged layer is older than its aligned files (or from another rule)."""
+    return [g.name for g in plan.groups if not merge.is_up_to_date(
+        merge.merged_path(plan.target, g.name, preview),
+        [layers.aligned_path(plan.target, s) for s in g.stems
+         if layers.aligned_path(plan.target, s).exists()],
+        g.stems)]
+
+
 def _render(target: Path, s: Settings, groups, preview) -> float:
     t0 = time.monotonic()
     compose.render(target, s, groups, preview)
@@ -86,6 +95,9 @@ def run(plan: Plan, steps: tuple[str, ...] = STEPS, force: bool = False,
             return status + [("align", f"failed ({exc})")]
 
     if "merge" in steps:
+        if "align" not in steps and not align.is_up_to_date(
+                target, plan.exposures, align.compute_fingerprint(plan.exposures)):
+            return status + [("merge", "skipped (aligned layers are out of date: include align)")]
         try:
             result = merge.merge_target(target, plan.groups, plan.exposures, preview, force, jobs)
         except Exception as exc:
@@ -97,8 +109,12 @@ def run(plan: Plan, steps: tuple[str, ...] = STEPS, force: bool = False,
 
     if "compose" in steps:
         missing = _merged_missing(plan, preview)
+        stale = [] if missing or "merge" in steps else _merged_stale(plan, preview)
         if missing:
             status.append(("compose", f"skipped (run merge first: {', '.join(missing)})"))
+        elif stale:
+            status.append(("compose", f"skipped (merged layers are out of date: include merge; "
+                                      f"{', '.join(stale)})"))
         elif not force and compose.is_up_to_date(target, plan.settings, plan.groups, preview):
             status.append(("compose", "up-to-date"))
         else:
@@ -119,10 +135,7 @@ def check_status(plan: Plan, preview=None) -> list[tuple[str, str]]:
     fp = align.compute_fingerprint(plan.exposures)
     aligned = align.is_up_to_date(target, plan.exposures, fp)
     out = [("align", "up-to-date" if aligned else "out of date")]
-    stale = [g.name for g in plan.groups if not merge.is_up_to_date(
-        merge.merged_path(target, g.name, preview),
-        [layers.aligned_path(target, s) for s in g.stems if layers.aligned_path(target, s).exists()],
-        g.stems)]
+    stale = _merged_stale(plan, preview)
     out.append(("merge", f"out of date ({', '.join(stale)})" if stale else "up-to-date"))
     ok = not stale and compose.is_up_to_date(target, plan.settings, plan.groups, preview)
     out.append(("compose", "up-to-date" if ok else "out of date"))

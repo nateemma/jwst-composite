@@ -186,3 +186,25 @@ def test_filters_command_shows_target_palette_after_exclusions(synthetic_target,
     lines = [l for l in capsys.readouterr().out.splitlines() if l.startswith("F")]
     assert [l.split()[0] for l in lines] == ["F200W", "F1130W"]
     assert cli.main(["filters", str(synthetic_target / "nope")]) == 2
+
+
+def test_compose_alone_refuses_stale_merged_layers(synthetic_target):
+    assert run(synthetic_target) == 0
+    before = mtimes(synthetic_target)
+    later = time.time() + 5
+    for p in (synthetic_target / "aligned").glob("*.fits"):  # aligned layers newer than merges
+        os.utime(p, (later, later))
+    plan = pipeline.prepare(synthetic_target)
+    status = dict(pipeline.run(plan, ("compose",), force=True))
+    assert status["compose"].startswith("skipped (merged layers are out of date")
+    assert (synthetic_target / "composite.png").stat().st_mtime_ns == before[synthetic_target / "composite.png"]
+    status = dict(pipeline.run(plan, ("merge", "compose")))
+    assert status["merge"].startswith("ran") and status["compose"].startswith("ran")
+
+
+def test_merge_alone_refuses_stale_aligned_layers(synthetic_target, monkeypatch):
+    assert run(synthetic_target) == 0
+    monkeypatch.setattr(pipeline.align, "compute_fingerprint", lambda exps: "changed")
+    status = dict(pipeline.run(pipeline.prepare(synthetic_target), ("merge", "compose")))
+    assert status["merge"].startswith("skipped (aligned layers are out of date")
+    assert "compose" not in status

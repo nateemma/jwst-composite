@@ -60,7 +60,7 @@ Options for `run`:
 
 | Option | Meaning |
 |--------|---------|
-| `--steps align,merge,compose` | Run only these steps. The default is all three. |
+| `--steps align,merge,compose` | Run only these steps. The default is all three. A step whose inputs are out of date (merge after a re-align, compose after a re-merge) is skipped with a message instead of running on stale files: include the earlier step. |
 | `--force` | Redo steps even if up to date. |
 | `--preview N` | Merge and compose from layers shrunk by a factor N, for fast iteration. Writes `background_preview.png` and `composite_preview.png`. Shrunk layers are cached, so only the first preview is slow. |
 | `-j N`, `--jobs N` | Exposures to align, or filters to merge, at once. Default: as many as CPU cores and memory allow. |
