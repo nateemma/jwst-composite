@@ -11,6 +11,7 @@ distinct filters is better, and having both NIRCam and MIRI earns a bonus.
     python tools/find_targets.py --kind nebula       # only candidates whose class matches
     python tools/find_targets.py --files 3           # the i2d files of candidate 3 (or a name)
     python tools/find_targets.py --download 3 --to NewTarget
+    python tools/find_targets.py --download 3 --to NewTarget --program 1783
 
 Needs astroquery:  uv pip install --python .venv "jwstcomp[tools]"
 """
@@ -274,22 +275,30 @@ def pick(ranked: list[Candidate], which: str) -> Candidate:
     return hits[0]
 
 
-def product_list(t, c: Candidate):
-    """The candidate's Level-3 i2d files (astropy Table of MAST products)."""
+def product_list(t, c: Candidate, programs: list[str] | None = None):
+    """The candidate's Level-3 i2d files (astropy Table of MAST products), optionally only
+    those of the given proposal IDs."""
     from astroquery.mast import Observations
 
     products = Observations.get_product_list([str(o) for o in t["obsid"][c.rows]])
     keep = [i for i, r in enumerate(products)
             if str(r["productSubGroupDescription"]) == "I2D" and int(r["calib_level"]) == 3
             and str(r["productFilename"]).endswith("_i2d.fits")
-            and not SKIP_OBS_ID.search(str(r["productFilename"]))]
+            and not SKIP_OBS_ID.search(str(r["productFilename"]))
+            and (not programs or _program(str(r["productFilename"])) in programs)]
     products = products[keep]
     _, first = np.unique(np.asarray(products["productFilename"], str), return_index=True)
     return products[np.sort(first)]
 
 
-def show_files(t, c: Candidate) -> None:
-    products = product_list(t, c)
+def _program(filename: str) -> str:
+    """Proposal ID of a JWST product file name (jw01783-o003_... → 1783)."""
+    m = re.match(r"jw(\d{5})", filename)
+    return str(int(m.group(1))) if m else ""
+
+
+def show_files(t, c: Candidate, programs: list[str] | None = None) -> None:
+    products = product_list(t, c, programs)
     total = float(np.nansum(np.asarray(products["size"], float)))
     print(f"{c.name}  RA {c.ra:.4f}  Dec {c.dec:+.4f}  programs {', '.join(c.programs)}")
     print(f"other names: {', '.join(c.names)}")
@@ -299,10 +308,10 @@ def show_files(t, c: Candidate) -> None:
     print(f"\n{len(products)} files, {total / 1e9:.1f} GB")
 
 
-def download(t, c: Candidate, to: Path) -> None:
+def download(t, c: Candidate, to: Path, programs: list[str] | None = None) -> None:
     from astroquery.mast import Observations
 
-    products = product_list(t, c)
+    products = product_list(t, c, programs)
     total = float(np.nansum(np.asarray(products["size"], float)))
     print(f"Downloading {len(products)} files ({total / 1e9:.1f} GB) for {c.name} into {to}/")
     to.mkdir(parents=True, exist_ok=True)
@@ -327,18 +336,21 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--files", metavar="N|NAME", help="list the i2d files of one candidate")
     ap.add_argument("--download", metavar="N|NAME", help="download one candidate's i2d files")
     ap.add_argument("--to", type=Path, help="directory for --download (a new target directory)")
+    ap.add_argument("--program", action="append", metavar="ID",
+                    help="with --files/--download: only this proposal ID (repeatable)")
     args = ap.parse_args(argv)
     if args.download and not args.to:
         ap.error("--download needs --to DIR")
 
+    programs = [str(int(p)) for p in args.program] if args.program else None
     t = query_mast(args.refresh)
     cands = candidates(t, args.radius, args.surveys)
     mark_local(cands, t, local_targets(args.root), args.radius)
     ranked = rank(cands, args.need_miri, args.min_nircam, args.kind, args.include_have)
     if args.files:
-        show_files(t, pick(ranked, args.files))
+        show_files(t, pick(ranked, args.files), programs)
     elif args.download:
-        download(t, pick(ranked, args.download), args.to)
+        download(t, pick(ranked, args.download), args.to, programs)
     else:
         print_table(ranked, args.limit)
     return 0

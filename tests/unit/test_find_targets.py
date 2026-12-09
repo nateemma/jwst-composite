@@ -75,3 +75,9 @@ def test_mark_local_flags_targets_you_have():
     F.mark_local(cands, t, [("Mine", 10.01, 0.01)], 3.0)
     assert cands[0].have == "Mine"
     assert F.rank(cands, False, 3, None, include_have=False) == []
+
+
+def test_program_is_read_from_product_file_name():
+    assert F._program("jw01783-o003_t009_nircam_clear-f150w_i2d.fits") == "1783"
+    assert F._program("jw03435-o002_t001_miri_f1000w_i2d.fits") == "3435"
+    assert F._program("hst_12345_i2d.fits") == ""
