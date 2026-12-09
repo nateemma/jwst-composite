@@ -14,7 +14,7 @@ import yaml
 
 from jwstcomp.filters import Filter
 from jwstcomp.fitsio import I2D_SUFFIX, Exposure
-from jwstcomp.palette import DEFAULT_PALETTE, PALETTES, Palette
+from jwstcomp.palette import BACKGROUND_SATURATION, DEFAULT_PALETTE, PALETTES, Palette
 
 SETTINGS_FILE = "jwstcomp.yaml"
 LEGACY_CONFIG_GLOB = "config*.yaml"
@@ -262,7 +262,8 @@ def overlay_groups(groups: list[FilterGroup]) -> list[FilterGroup]:
 def palette(groups: list[FilterGroup], settings: Settings) -> Palette:
     """Background palette: the background filters over the full blue → red scale (a weight
     of 0 keeps the filter's place)."""
-    return Palette.for_filters([g.filter for g in background_groups(groups)], settings.palette)
+    return Palette.for_filters([g.filter for g in background_groups(groups)], settings.palette,
+                               saturation=BACKGROUND_SATURATION)
 
 
 def overlay_palette(groups: list[FilterGroup], settings: Settings) -> Palette:

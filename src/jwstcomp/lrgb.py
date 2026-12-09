@@ -24,6 +24,7 @@ from jwstcomp.stretch import block_reduce, percentile_or, run_strips, sample_pos
 STRIP_ROWS = 512
 BALANCE_PERCENTILE = 95.0  # each channel's level here is made equal
 HIGHLIGHT_FADE = (0.3, 1.0)  # saturation falls back to 1 as luminance (white = 1) rises lo → hi
+FADE_COMPRESSION = 0.5  # the composite's core fade sees highlight compression to this power
 SKY_CLIP_SIGMA = 2.5
 EMISSION_RAMP = (0.5, 1.5)  # MIRI colour: none below 0.5×, full above 1.5× the threshold
 MIRI_MATCH_PERCENTILE = 95.0  # MIRI brightness is matched to the background's at this level
@@ -136,8 +137,10 @@ def overlay(background: np.ndarray, miri: np.ndarray, threads: int | None = None
     Where B + M is black the background is kept. With ``fade``, the MIRI colour gives way to
     the background's own colour as L_B rises from fade[0] to fade[1] (white = 1), so bright
     cores keep the background's (neutral) colour. Luminance is L_B either way. If the
-    background was highlight-compressed, pass the factor (``compression``) so the fade uses
-    the brightness before compression."""
+    background was highlight-compressed, pass the factor (``compression``): the fade then
+    sees L_B / compression^FADE_COMPRESSION, half-way (in log) between the brightness before
+    and after compression. Before (power 1) neutralises whole bulges into flat white discs;
+    after (power 0) lets stellar MIRI light tint compact nuclei."""
     def rows(y0, y1):
         b = background[:, y0:y1]
         s = miri[:, y0:y1]
@@ -148,7 +151,7 @@ def overlay(background: np.ndarray, miri: np.ndarray, threads: int | None = None
         keep = ls <= 0
         h = None
         if fade is not None:
-            lf = lb if compression is None else lb / compression[y0:y1]
+            lf = lb if compression is None else lb / compression[y0:y1] ** np.float32(FADE_COMPRESSION)
             h = smoothstep((lf - fade[0]) / (fade[1] - fade[0])).astype(np.float32)
             if len(fade) > 2:
                 h *= np.float32(fade[2])  # share of the MIRI colour removed at full fade
@@ -166,6 +169,8 @@ def overlay(background: np.ndarray, miri: np.ndarray, threads: int | None = None
 HIGHLIGHT_KNEE = 0.2  # large-scale luminance (white = 1) above which highlights are compressed
 HIGHLIGHT_SCALE = 128.0  # Gaussian sigma (full-resolution pixels) of the "large scale"
 HIGHLIGHT_POWER = 0.5  # large-scale brightness above the knee grows as (G/knee)^power
+HIGHLIGHT_DETAIL_SCALES = (32.0, 8.0)  # then smaller scales, so compact cores (galaxy nuclei)
+HIGHLIGHT_DETAIL_KNEE = 0.3  # do not flatten into white discs; stars (σ ≪ 8 px) stay below this
 
 
 def compress_highlights(planar: np.ndarray, knee: float = HIGHLIGHT_KNEE,
@@ -180,6 +185,8 @@ def compress_highlights(planar: np.ndarray, knee: float = HIGHLIGHT_KNEE,
     h, w = planar.shape[1:]
     lum = planar.mean(axis=0, dtype=np.float32)
     n = max(1, int(sigma_px // 8))
+    if n == 1 and sigma_px >= 8:
+        n = 2  # σ ≥ 4 reduced pixels is still smooth; halves the full-size temporaries
     small = block_reduce(lum, n) if n > 1 else lum
     del lum
     small = ndimage.gaussian_filter(np.nan_to_num(small, nan=0.0).astype(np.float32), sigma_px / n)
@@ -235,3 +242,17 @@ def replace_luminance(planar: np.ndarray, footprint: np.ndarray, lum: np.ndarray
 
     run_strips(rows, _strips(planar.shape[1]), threads)
     return planar
+
+
+def compress_highlights_multiscale(planar: np.ndarray, scale: float = 1.0, threads: int | None = None,
+                                   power: float = HIGHLIGHT_POWER) -> np.ndarray | None:
+    """``compress_highlights`` at HIGHLIGHT_SCALE (knee HIGHLIGHT_KNEE), then at each of
+    HIGHLIGHT_DETAIL_SCALES (knee HIGHLIGHT_DETAIL_KNEE); sigmas are multiplied by ``scale``
+    (1 / preview factor). Returns the combined per-pixel factor, or None."""
+    total = None
+    passes = [(HIGHLIGHT_SCALE, HIGHLIGHT_KNEE)] + [(s, HIGHLIGHT_DETAIL_KNEE) for s in HIGHLIGHT_DETAIL_SCALES]
+    for sigma, knee in passes:
+        f = compress_highlights(planar, knee=knee, sigma_px=sigma * scale, threads=threads, power=power)
+        if f is not None:
+            total = f if total is None else np.multiply(total, f, out=total)
+    return total

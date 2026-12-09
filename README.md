@@ -109,8 +109,9 @@ plus the merged layer of a filter whose exclusions changed. Alignment is never r
   filters (NIRCam) are ordered by wavelength and spread evenly from blue (shortest) through
   cyan, green and yellow to red (longest). The MIRI filters are spread the same way over the
   warm end only, yellow to red, so mid-infrared emission (dust, hot gas) always reads as warm
-  on top of the NIRCam colours. `jwstcomp filters NGC628` shows each filter's palette and
-  colour.
+  on top of the NIRCam colours. The NIRCam colours are paler than the MIRI ones, so hot stars
+  stay near white and distant galaxies a soft orange rather than deep blue and red.
+  `jwstcomp filters NGC628` shows each filter's palette and colour.
 
   A filter's colour therefore depends on which other filters the target has. To use fixed
   colours instead, set `palette: table` in `jwstcomp.yaml`: these are the hand-picked colours

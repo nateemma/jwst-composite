@@ -83,3 +83,10 @@ def test_span_keeps_wavelength_order_within_warm_range():
     assert all(a > b for a, b in zip(hues, hues[1:]))  # shorter is never redder
     single = Palette.for_filters(miri[:1], span=(0.72, 1.0))
     assert single.colour(miri[0]) == hue_colour(0.86)
+
+
+def test_saturation_is_per_palette():
+    nircam = [FILTERS[n] for n in ("F090W", "F444W")]
+    pale = Palette.for_filters(nircam, saturation=0.6)
+    assert pale.colour(nircam[0]) == hue_colour(0.0, 0.6) == (0.4, 0.4, 1.0)
+    assert Palette.for_filters(nircam).colour(nircam[0]) == hue_colour(0.0)  # default 0.85

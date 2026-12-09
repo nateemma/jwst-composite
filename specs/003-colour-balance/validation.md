@@ -75,3 +75,24 @@ Open points: M16 composite has a reddish MIRI tile patch at the top (like NGC732
 left of NGC7317); NGC602 and HH46 backgrounds show tile/stripe structure from the data; the
 spiral galaxies (NGC1566, SpanishDancer) are strongly orange, as NGC628 was before its
 `miri_strength: 1.0`.
+
+### Follow-ups (target settings)
+
+- M16: F1500W (and faintly F1130W) has a smooth stray-light blob above the pillars, absent in
+  F770W: `exclude: [F1500W]` removes the red patch.
+- NGC7320: the red strip left of NGC7317 is a bright edge on one F1130W tile, and F1130W also
+  tinted the NGC7318 halo yellow-green: `exclude: [F1130W, F1500W]` (STScI's composite used
+  only short MIRI bands).
+- NGC1566, SpanishDancer: `miri_strength: 1.0` (as NGC628). SpanishDancer stayed yellower than
+  NGC1566 although it is the same galaxy: with eight MIRI filters the rank palette put the dust
+  bands (F770W–F1280W) in yellow. Owner preferred NGC1566's look, so SpanishDancer now excludes
+  F1280W, F1500W, F1800W and F2550W (same MIRI set as NGC1566).
+- NGC1566 central disc (owner review): the bulge was a flat blue-white disc. The composite's
+  core fade now sees half-compressed brightness (research R10; all targets re-rendered).
+- NGC3132 central star blue, NGC7320 field galaxies orange-red (owner review): background palette
+  saturation 0.85 → 0.6 (research R11; all targets re-rendered).
+- NGC1566 nucleus still a flat white disc at full resolution: multi-scale highlight compression
+  (research R12; all targets re-rendered). Star-referenced white balance tried and not adopted
+  (R12).
+
+Review sheet: `/private/tmp/claude-501/s/351445257186/scratchpad/followup_full.png`.

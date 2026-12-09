@@ -1,3 +1,4 @@
+import pytest
 import numpy as np
 
 from jwstcomp import lrgb
@@ -118,6 +119,21 @@ def test_overlay_fade_returns_bright_cores_to_background_colour():
     assert half[0, 0, 0] > half[2, 0, 0] and np.allclose(half.mean(axis=0), 2.0, rtol=1e-5)
 
 
+
+def test_overlay_fade_sees_half_compressed_brightness():
+    # L_B 0.25 after compression by 1/16: 1.0 before (full fade), 0.25 after (no fade);
+    # the fade sees 0.25 / (1/16)^0.5 = 1.0 → background colour.
+    grey = planar((0.25, 0.25, 0.25))
+    red = planar((5.0, 0.5, 0.0))
+    comp = np.full(grey.shape[1:], 1 / 16, dtype=np.float32)
+    out = lrgb.overlay(grey.copy(), red.copy(), fade=(0.3, 1.0), compression=comp)
+    np.testing.assert_allclose(out, grey, rtol=1e-5)
+    # compressed by 1/4: the fade sees 0.5, part way → some MIRI colour, luminance kept
+    comp[:] = 0.25
+    part = lrgb.overlay(grey.copy(), red.copy(), fade=(0.3, 1.0), compression=comp)
+    assert part[0, 0, 0] > part[2, 0, 0] + 0.05
+    np.testing.assert_allclose(part.mean(axis=0), 0.25, rtol=1e-5)
+
 def test_compress_highlights_lowers_bright_regions_keeps_detail_and_hue():
     y, x = np.mgrid[0:200, 0:200]
     core = 3.0 * np.exp(-((y - 100) ** 2 + (x - 100) ** 2) / (2 * 30.0 ** 2))
@@ -147,3 +163,19 @@ def test_replace_luminance_keeps_colour_takes_brightness():
     lrgb.replace_luminance(p, fp, lum, fp)
     np.testing.assert_allclose(p[0] / p[1], 2.0, rtol=1e-5)  # colour kept
     assert p[:, 0, 0].mean() > 1.5 * p[:, 1, 1].mean()  # brightness from lum
+
+
+def test_multiscale_compression_shrinks_compact_core_but_not_stars():
+    y, x = np.mgrid[0:256, 0:256]
+    r2 = (y - 128) ** 2 + (x - 128) ** 2
+    core = 0.1 + 20.0 * np.exp(-r2 / (2 * 12.0 ** 2))  # compact bright nucleus, σ 12 px
+    star = 3.0 * np.exp(-((y - 40) ** 2 + (x - 40) ** 2) / (2 * 0.8 ** 2))  # point source
+    lum = (core + star).astype(np.float32)
+    one = np.stack([lum] * 3)
+    multi = one.copy()
+    lrgb.compress_highlights(one, sigma_px=128.0)
+    f = lrgb.compress_highlights_multiscale(multi)
+    assert f is not None and f.shape == lum.shape
+    assert multi[0, 128, 128] < 0.5 * one[0, 128, 128]  # nucleus compressed much more
+    assert multi[0, 40, 40] == pytest.approx(one[0, 40, 40], rel=0.05)  # star kept
+    np.testing.assert_allclose(multi[0] / multi[2], 1.0, rtol=1e-5)  # hue kept

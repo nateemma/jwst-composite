@@ -1,0 +1,3 @@
+# M16: MIRI F1500W has a smooth stray-light blob above the pillars (none in F770W).
+exclude:
+- F1500W

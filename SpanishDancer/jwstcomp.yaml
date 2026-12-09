@@ -1,0 +1,8 @@
+# SpanishDancer (NGC1566, programme 2107 again): same MIRI filters as the NGC1566 target. With
+# all eight MIRI bands the yellow→red colour spread put the dust bands (F770W–F1280W) in yellow.
+miri_strength: 1.0
+exclude:
+- F1280W
+- F1500W
+- F1800W
+- F2550W

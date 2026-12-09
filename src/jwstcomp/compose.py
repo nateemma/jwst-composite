@@ -43,9 +43,11 @@ log = logging.getLogger(__name__)
 Image.MAX_IMAGE_PIXELS = None  # mosaics are legitimately huge
 PNG_COMPRESS_LEVEL = 6
 STRIP_ROWS = 512
-RENDER_VERSION = 5  # 2: balanced bg, MIRI overlay, max stretch; 3: core fade; 4: highlights; 5: luminance
+RENDER_VERSION = 8  # 2: balanced bg, MIRI overlay, max stretch; 3: core fade; 4: highlights; 5: luminance;
+# 6: core fade on half-compressed brightness; 7: background palette saturation 0.6;
+# 8: multi-scale highlight compression
 BACKGROUND, COMPOSITE = "background", "composite"
-COMPOSE_BYTES_PER_PIXEL = 40  # background + MIRI planes, compression factor, strips, 8-bit image
+COMPOSE_BYTES_PER_PIXEL = 44  # background + MIRI planes, compression factors, strips, 8-bit image
 
 Box = tuple[slice, slice]
 
@@ -241,8 +243,8 @@ def render(target: Path, settings: Settings, groups: list[FilterGroup],
     scale = 1.0 / preview if preview and preview > 1 else 1.0
     compression = None
     if settings.stretch.highlights < 1:
-        compression = lrgb.compress_highlights(bg, sigma_px=lrgb.HIGHLIGHT_SCALE * scale,
-                                               power=settings.stretch.highlights)
+        compression = lrgb.compress_highlights_multiscale(bg, scale=scale,
+                                                          power=settings.stretch.highlights)
     layers.write_composite(out.background_linear, bg, bg_fp, wcs, planar=True, origin=origin,
                            grid_shape=frame.grid_shape)
     _write_png(out.background_png, bg, bg_fp, settings)

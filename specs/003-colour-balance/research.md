@@ -71,3 +71,46 @@ white 99.8 / soft 0.04 (0.08 left CassiopeiaA's nebula dark; white 99.5 lifted N
 striping). **Luminance**: `short` compared with `all` on all three targets: CassiopeiaA
 (F162M only) lost its diffuse nebula and showed tile blocks; NGC628 (F200W only) gained a blue
 footprint edge; NGC7320 differed little. Default `all`; `short` is a per-target option.
+
+## R10. Core fade on half-compressed brightness (owner review, NGC1566 central disc)
+**Decision**: the composite's core fade sees L_B / compression^0.5 (`lrgb.FADE_COMPRESSION`),
+range still 0.3–1.0 (RENDER_VERSION 6).
+**Why**: measured before compression (R8), NGC1566's whole bulge counted as a core, so the MIRI
+colour vanished over a wide flat blue-white disc with a hard edge against the orange disc; NGC628
+showed a smaller white blob. Measured after compression, both looked natural but NGC7318's
+nuclei turned saturated yellow (stellar F560W/F770W light). Compared on NGC1566, NGC7320 and
+NGC628: power 1 (before), 0.5 and 0.7 with 0.3–1.0, 0.5 with 0.5–1.5, 0 with 0.3–1.0 and
+0.5–1.0. Power 0.5 with 0.3–1.0 gave warm, structured galaxy cores with a small white nucleus
+and kept NGC7318's nuclei white.
+**Not fixed**: NGC1566's nucleus shows a blue dot in an orange ring ~20 px across: F300M–F360M
+are saturated there and their filled holes are flat plateaus (~5) while F200W peaks at 140.
+
+## R11. Paler background palette (owner review: NGC3132 central star blue, NGC7320 field galaxies red)
+**Decision**: the NIRCam (background) rank palette uses HSV saturation 0.6
+(`palette.BACKGROUND_SATURATION`); the MIRI overlay palette keeps 0.85 (RENDER_VERSION 7).
+**Why**: with 0.85 each NIRCam filter was close to a pure hue, so modest spectral slopes became
+strong colours: NGC3132's hot central star and its spikes were deep blue, redshifted field
+galaxies in NGC7320 saturated orange-red. Lowering `saturation` (1.6 → 0.8) barely changed
+them: it fades out in highlights, and the colour comes from the channel ratios the palette
+sets. Palette saturation 0.85 / 0.6 / 0.45 / 0.3 compared on NGC3132 and NGC7320; then
+background-only 0.85 / 0.6 / 0.45 on NGC3132, NGC7320, NGC628, CassiopeiaA and
+TarantulaNebula. 0.6 gives near-white stars and soft orange galaxies while nebulae keep their
+colour; 0.45 drained CassiopeiaA's green nebula. Lowering the MIRI palette too washed out
+NGC3132's nebula. Each palette still has one fixed saturation (Constitution Principle I).
+
+## R12. Multi-scale highlight compression; star-referenced white balance tried (owner review)
+**Decision**: after the σ 128 px pass (knee 0.2), highlight compression runs again at σ 32 and
+8 px with knee 0.3 (`lrgb.HIGHLIGHT_DETAIL_SCALES`, `HIGHLIGHT_DETAIL_KNEE`; RENDER_VERSION 8).
+**Why**: NGC1566's nucleus stayed a flat white disc ~100 px in radius at full resolution: its
+profile rises from 0.6 to 19 (display white 0.59, 2–30× white) inside the σ 128 blur, which
+barely lowers it. A display shoulder (fixed tanh above 0.7–0.9, or adaptive up to the
+99.999th percentile) only greyed the disc. A second pass at σ 16 (knee 0.5/1.0) or σ 32
+(knee 0.5) did little; σ 32 + 8 with knee 0.3 shrank the disc to the nucleus, gave the
+Cartwheel core its inner ring and left CassiopeiaA's stars unchanged (a star blurred by σ 8
+stays far below the knee). σ 64/16/4 looked the same and costs more.
+**Star white balance (not adopted)**: channels scaled so the 50 brightest unsaturated compact
+sources (rank 5–55) are neutral. Fainter compact sources are mostly red distant galaxies
+(NGC7320 chroma b−r −0.10 for ranks 300–3000 vs +0.18 for the top 10), so only the brightest
+are stars, and they are much bluer than the emission the percentile balance neutralises. Result:
+NGC3132's central star a little less blue but still violet (a hot white dwarf), its sky olive;
+NGC7320 field galaxies warmer; NGC628 unchanged; CassiopeiaA strongly green.

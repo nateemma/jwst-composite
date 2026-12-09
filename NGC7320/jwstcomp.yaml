@@ -1,3 +1,5 @@
-# NGC7320: F1500W is dropped (wide PSF and bright dust soften the image), as in STScI's composite
+# NGC7320: MIRI F1130W (bright tile edge, yellow cast in the NGC7318 halo) and F1500W (wide PSF,
+# bright dust) are dropped; STScI's composite likewise used only the short MIRI bands.
 exclude:
+- F1130W
 - F1500W
