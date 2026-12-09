@@ -51,7 +51,9 @@ def write_exposure(directory: Path, stem, instrument, filt, pupil, size, scale, 
     image = render(size, wcs, rng)
     if hole:
         c = size // 2
-        image[c - 2 : c + 3, c + 6 : c + 11] = np.nan  # saturated core inside the footprint
+        y, x = np.mgrid[0:size, 0:size]
+        image += (40.0 * image.max() * np.exp(-((y - c) ** 2 + (x - c - 8) ** 2) / (2 * 2.5**2))).astype(np.float32)
+        image[c - 2 : c + 3, c + 6 : c + 11] = np.nan  # saturated core of a bright star
     primary = fits.PrimaryHDU()
     primary.header["INSTRUME"] = instrument
     primary.header["FILTER"] = filt

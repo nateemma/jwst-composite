@@ -94,5 +94,9 @@ spiral galaxies (NGC1566, SpanishDancer) are strongly orange, as NGC628 was befo
 - NGC1566 nucleus still a flat white disc at full resolution: multi-scale highlight compression
   (research R12; all targets re-rendered). Star-referenced white balance tried and not adopted
   (R12).
+- Saturated cores neutralised (NGC1566 nucleus dot and ring, blue star cores); NGC3132
+  `filter_weight: {F090W: 0.6}` (research R13; all targets re-rendered).
+- M16 red/green patch: a masked MIRI region filled as if saturated. Align now fills only
+  holes with a bright rim and in-paints small bad pixels (research R14; all targets re-aligned).
 
 Review sheet: `/private/tmp/claude-501/s/351445257186/scratchpad/followup_full.png`.

@@ -1,0 +1,4 @@
+# NGC3132: the hot central star dominates F090W, so its diffraction spikes came out deep blue.
+# A lower F090W weight softens them to lilac; the nebula hardly uses F090W.
+filter_weight:
+  F090W: 0.6

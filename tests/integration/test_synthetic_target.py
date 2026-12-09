@@ -45,7 +45,8 @@ def test_saturated_hole_filled_white(synthetic_target):
     ys, xs = np.nonzero(np.isfinite(f200.data))
     core = f200.data[ys.min() + 3 : ys.max() - 3, xs.min() + 3 : xs.max() - 3]
     assert np.isfinite(core).all()
-    assert (f200.data == 1.0).sum() >= 1
+    from jwstcomp.lrgb import flat_plateau
+    assert flat_plateau(f200.data).any()  # filled with one bright value (≥ 1): a flat plateau
 
 
 def test_second_align_is_noop(synthetic_target):

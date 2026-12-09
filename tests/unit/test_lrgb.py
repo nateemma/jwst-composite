@@ -179,3 +179,32 @@ def test_multiscale_compression_shrinks_compact_core_but_not_stars():
     assert multi[0, 128, 128] < 0.5 * one[0, 128, 128]  # nucleus compressed much more
     assert multi[0, 40, 40] == pytest.approx(one[0, 40, 40], rel=0.05)  # star kept
     np.testing.assert_allclose(multi[0] / multi[2], 1.0, rtol=1e-5)  # hue kept
+
+
+def test_flat_plateau_marks_filled_holes_only():
+    y, x = np.mgrid[0:60, 0:60]
+    data = (2.0 * np.exp(-((y - 30) ** 2 + (x - 30) ** 2) / 50.0)).astype(np.float32)
+    data[27:34, 27:34] = 1.7  # filled saturated hole
+    data[5:8, 5:8] = 0.3  # flat but faint
+    flat = lrgb.flat_plateau(data)
+    assert flat[30, 30] and flat[28:33, 28:33].all()
+    assert not flat[5:8, 5:8].any() and not flat[40, 40] and not flat[30, 36]
+
+
+def test_neutralise_plateaus_removes_core_colour_keeps_luminance_and_far_colour():
+    p = np.zeros((3, 80, 80), dtype=np.float32)
+    p[0], p[1], p[2] = 0.8, 0.5, 0.2  # orange everywhere
+    p[2, 38:43, 38:43] = 3.0  # blue dot: one filter's real peak inside another's plateau
+    plateaus = np.zeros((80, 80), dtype=bool)
+    plateaus[37:44, 37:44] = True
+    lum_before = p.mean(axis=0)
+    assert lrgb.neutralise_plateaus(p, plateaus) == 1
+    np.testing.assert_allclose(p[:, 40, 40], lum_before[40, 40], rtol=1e-6)  # core: neutral
+    ring = p[:, 46, 40]  # just outside the plateau: mostly neutral
+    assert ring.max() - ring.min() < 0.25 * (0.8 - 0.2)
+    edge = [p[:, 40, x].max() - p[:, 40, x].min() for x in range(44, 70)]
+    assert all(a <= b + 1e-6 for a, b in zip(edge, edge[1:]))  # colour returns smoothly
+    np.testing.assert_allclose(p[:, 5, 5], (0.8, 0.5, 0.2))  # far away: untouched
+    np.testing.assert_allclose(p.mean(axis=0), lum_before, rtol=1e-5)
+    small = np.zeros_like(plateaus); small[10, 10] = True  # below the minimum area
+    assert lrgb.neutralise_plateaus(p, small) == 0

@@ -114,3 +114,28 @@ sources (rank 5–55) are neutral. Fainter compact sources are mostly red distan
 are stars, and they are much bluer than the emission the percentile balance neutralises. Result:
 NGC3132's central star a little less blue but still violet (a hot white dwarf), its sky olive;
 NGC7320 field galaxies warmer; NGC628 unchanged; CassiopeiaA strongly green.
+
+## R13. Neutral saturated cores (owner review: NGC1566 nucleus, NGC3132 central star)
+**Decision**: compose marks each background layer's saturated-hole plateaus (3×3 range ≤ 1e-4
+of the value, value ≥ 0.9: align fills a saturated hole with one constant, so its interior is
+exactly flat) and, after the white balance, moves each region (≥ 4 px, grown by its own
+equivalent radius, feathered over 3 px) to its channel mean (RENDER_VERSION 9).
+**Why**: filters saturate over different radii, so one filter's flat fill sits against
+another's real peak: NGC1566's nucleus showed a blue dot (F200W peak 140 vs F300M–F360M
+plateaus ~5) in an orange ring, and bright stars had blue core dots (NGC7320). Detection on
+merged layers found only star and nucleus cores (NGC1566 F300M 6 regions, NGC3132 F090W 3,
+NGC7320 F444W 28), with no re-align needed. Both artefacts became neutral white cores.
+**NGC3132**: with neutral cores its central star is white; its spikes stayed blue (the star
+dominates F090W). `filter_weight: {F090W: 0.6}` softens them to lilac; 0.4 turned them pinkish.
+The neutral zone fades out smoothly (smoothstep) over 2 equivalent radii + 6 px: a fixed 3 px
+edge left M16's brightest star (a large saturated core) inside a hard-edged grey disc.
+
+## R14. Fill only saturated holes (owner review: M16 red/green MIRI patch)
+**Finding**: align filled every enclosed NaN region ≤ 10 000 px with max(rim, clip high). A
+masked MIRI region in M16 (F770W, F1130W; rim ~0.03–0.1) became a flat patch at 1.0 → a red
+and green block in the overlay. The same rule turned thousands of single bad pixels into
+white-level dots (M16 F770W: 4 092 holes, Tarantula F335M: 7 108, against 36 and 126
+saturated cores). **Decision**: a hole is a saturated core only if its rim median exceeds the
+ring at 1–2 hole radii by max(|ring median|, 5 σ_MAD); those are filled as before. Other
+holes ≤ 50 px (bad pixels) get their rim median; larger ones (masked regions) stay NaN.
+Align fingerprint changed (`rim5,bad50`): all targets re-aligned.

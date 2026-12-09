@@ -256,3 +256,57 @@ def compress_highlights_multiscale(planar: np.ndarray, scale: float = 1.0, threa
         if f is not None:
             total = f if total is None else np.multiply(total, f, out=total)
     return total
+
+
+PLATEAU_MIN = 0.9  # filled saturated holes are ≥ 1 (the align clip high) before merge offsets
+PLATEAU_TOLERANCE = 1e-4  # relative 3×3 range below which a pixel counts as flat
+PLATEAU_MIN_AREA = 4  # full-resolution pixels; smaller flat patches are ignored
+PLATEAU_FEATHER = 3.0  # full-resolution pixels over which the neutral zone fades out
+PLATEAU_REACH = 2.0  # the neutral zone fades out smoothly over this many equivalent radii
+
+
+def flat_plateau(data: np.ndarray) -> np.ndarray:
+    """Pixels of a merged layer inside a saturated-hole plateau: align fills each saturated
+    hole with one constant, so its interior is exactly flat and bright; real emission never is."""
+    d = np.nan_to_num(data, nan=0.0)
+    spread = ndimage.maximum_filter(d, 3)
+    spread -= ndimage.minimum_filter(d, 3)
+    return (spread <= PLATEAU_TOLERANCE * np.abs(d)) & (d >= PLATEAU_MIN)
+
+
+def neutralise_plateaus(planar: np.ndarray, plateaus: np.ndarray, scale: float = 1.0) -> int:
+    """In place: give saturated cores neutral colour. Filters saturate over different radii, so
+    a saturated star or nucleus gets a coloured dot and ring (one filter's flat fill against
+    another's real peak). Around each plateau region the colour is moved towards its
+    luminance (channel mean), fully at the plateau and fading smoothly to none at
+    PLATEAU_REACH equivalent radii + 2 × PLATEAU_FEATHER px (× ``scale`` = 1 / preview factor),
+    so large saturated stars get no hard-edged disc. Brightness is kept. Returns the number
+    of regions."""
+    labels, n = ndimage.label(plateaus)
+    if n == 0:
+        return 0
+    h, w = plateaus.shape
+    feather = max(PLATEAU_FEATHER * scale, 1.0)
+    min_area = max(1.0, PLATEAU_MIN_AREA * scale * scale)
+    weight = None
+    done = 0
+    for k, box in enumerate(ndimage.find_objects(labels), start=1):
+        if box is None:
+            continue
+        region = labels[box] == k
+        area = float(region.sum())
+        if area < min_area:
+            continue
+        grow = max(np.sqrt(area / np.pi), 2.0 * scale)
+        pad = int(np.ceil(PLATEAU_REACH * grow + 2 * feather)) + 1
+        big = (slice(max(box[0].start - pad, 0), min(box[0].stop + pad, h)),
+               slice(max(box[1].start - pad, 0), min(box[1].stop + pad, w)))
+        mask = labels[big] == k
+        dist = ndimage.distance_transform_edt(~mask)
+        wk = (1.0 - smoothstep(dist / (PLATEAU_REACH * grow + 2 * feather))).astype(np.float32)
+        b = planar[:, big[0], big[1]]
+        lum = b.mean(axis=0)
+        for c in range(planar.shape[0]):
+            b[c] += wk * (lum - b[c])
+        done += 1
+    return done

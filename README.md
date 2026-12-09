@@ -124,7 +124,9 @@ plus the merged layer of a filter whose exclusions changed. Alignment is never r
   instead of taking a cast from the palette. What remains is real colour: how each part of the
   image differs between filters (red distant galaxies, bluer young stars). Finally the colours
   are made more vivid (`saturation`, default 1.6), less so towards the highlights, so bright
-  cores stay neutral instead of tinted.
+  cores stay neutral instead of tinted. Saturated star and galaxy cores (where the detector filled in
+  a flat value, at different sizes in different filters) are made neutral white, so they show
+  no coloured dot or ring.
 - **Composite** (luminance + colour, as in astrophotography "LRGB"): the brightness of every
   pixel is the background's. The colour is that of the background plus the MIRI emission.
   For each MIRI filter, only its signal clearly above its own sky (`miri_threshold`, default

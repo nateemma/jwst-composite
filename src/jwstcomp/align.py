@@ -31,6 +31,8 @@ CLIP_PERCENTILES = (0.5, 99.5)  # → 0 and 1; values above 1 are kept (galaxy a
 # Enclosed NaN regions up to this many mosaic pixels are saturated cores (filled white);
 # larger ones are coverage gaps (left empty).
 MAX_HOLE_PIXELS = 10_000
+MAX_BAD_PIXELS = 50  # larger sky-rimmed holes are masked regions and stay NaN
+RIM_NOISE_SIGMAS = 5.0  # a saturated core's rim median exceeds its surroundings by this much
 _STATS_SAMPLE = 4_000_000
 # Part of the output: changing any of these makes existing aligned files out of date.
 
@@ -45,7 +47,7 @@ class MosaicGrid:
 def compute_fingerprint(exposures: list[Exposure]) -> str:
     """Identify the inputs and options that determine the aligned output."""
     h = hashlib.sha256()
-    h.update(f"format={layers.FORMAT_VERSION};clip={CLIP_PERCENTILES};high=open;holes={MAX_HOLE_PIXELS};"
+    h.update(f"format={layers.FORMAT_VERSION};clip={CLIP_PERCENTILES};high=open;holes={MAX_HOLE_PIXELS},rim{RIM_NOISE_SIGMAS:g},bad{MAX_BAD_PIXELS};"
              f"roundtrip=0;field={fields.MIRI_FIELD_APERTURE}".encode())
     for e in exposures:
         st = e.path.stat()
@@ -100,11 +102,34 @@ def mosaic_grid(exposures: list[Exposure], fingerprint: str) -> MosaicGrid:
     return MosaicGrid(wcs, (int(shape[0]), int(shape[1])), fingerprint)
 
 
+def _saturated_rim(data: np.ndarray, hole: np.ndarray, valid: np.ndarray) -> tuple[bool, float, float]:
+    """(whether the hole looks like a saturated core, the brightest and the median rim value). A saturated
+    core sits at the top of a steep profile, so its rim is far brighter than the ring at one
+    to two hole radii; a masked or bad detector region's rim looks like its surroundings."""
+    dist = ndimage.distance_transform_edt(~hole)
+    rim = (dist <= 1.5) & valid
+    if not rim.any():
+        return False, 0.0, float("nan")
+    rim_vals = data[rim]
+    rim_med = float(np.median(rim_vals))
+    radius = max(np.sqrt(hole.sum() / np.pi), 2.0)
+    ring = (dist > radius) & (dist <= 2 * radius + 2) & valid
+    if ring.sum() < 8:
+        return True, float(rim_vals.max()), rim_med  # no surroundings to compare with: as before
+    ring_vals = data[ring]
+    ring_med = float(np.median(ring_vals))
+    ring_mad = float(np.median(np.abs(ring_vals - ring_med)))
+    bright = rim_med > ring_med + max(abs(ring_med), RIM_NOISE_SIGMAS * 1.4826 * ring_mad)
+    return bright, float(rim_vals.max()), rim_med
+
+
 def fill_holes(data: np.ndarray, value: float) -> np.ndarray:
     """Set enclosed NaN regions (not touching the array border, at most MAX_HOLE_PIXELS)
-    to the brightest value on their rim, or at least ``value``. These are saturated star and
-    galaxy cores; border-connected NaN is outside the coverage and stays NaN. Works in the
-    source image frame, in place."""
+    whose rim is much brighter than their surroundings to the brightest value on their rim,
+    or at least ``value``. These are saturated star and galaxy cores. Small holes with a
+    sky-like rim (bad pixels, at most MAX_BAD_PIXELS) get their rim's median; larger ones
+    (masked detector regions) and border-connected NaN (outside the coverage) stay NaN.
+    Works in the source image frame, in place."""
     nan = ~np.isfinite(data)
     if not nan.any():
         return data
@@ -117,11 +142,15 @@ def fill_holes(data: np.ndarray, value: float) -> np.ndarray:
     for k, box in enumerate(ndimage.find_objects(labels), start=1):
         if box is None or not fill[k]:
             continue
-        box = tuple(slice(max(b.start - 1, 0), b.stop + 1) for b in box)
+        radius = max(np.sqrt(sizes[k] / np.pi), 2.0)
+        pad = int(np.ceil(2 * radius + 3))
+        box = tuple(slice(max(b.start - pad, 0), b.stop + pad) for b in box)
         hole = labels[box] == k
-        rim = ndimage.binary_dilation(hole) & ~hole & ~nan[box]
-        rim_max = float(np.max(data[box][rim])) if rim.any() else value
-        data[box][hole] = max(rim_max, value)
+        saturated, rim_max, rim_med = _saturated_rim(data[box], hole, ~nan[box])
+        if saturated:
+            data[box][hole] = max(rim_max, value)
+        elif sizes[k] <= MAX_BAD_PIXELS and np.isfinite(rim_med):
+            data[box][hole] = rim_med  # bad pixels: in-paint from the surroundings
     return data
 
 

@@ -43,9 +43,9 @@ log = logging.getLogger(__name__)
 Image.MAX_IMAGE_PIXELS = None  # mosaics are legitimately huge
 PNG_COMPRESS_LEVEL = 6
 STRIP_ROWS = 512
-RENDER_VERSION = 8  # 2: balanced bg, MIRI overlay, max stretch; 3: core fade; 4: highlights; 5: luminance;
+RENDER_VERSION = 9  # 2: balanced bg, MIRI overlay, max stretch; 3: core fade; 4: highlights; 5: luminance;
 # 6: core fade on half-compressed brightness; 7: background palette saturation 0.6;
-# 8: multi-scale highlight compression
+# 8: multi-scale highlight compression; 9: neutral saturated cores
 BACKGROUND, COMPOSITE = "background", "composite"
 COMPOSE_BYTES_PER_PIXEL = 44  # background + MIRI planes, compression factors, strips, 8-bit image
 
@@ -134,10 +134,12 @@ _MONO = _Mono()
 
 def _accumulate(acc: np.ndarray, footprint: np.ndarray, groups: list[FilterGroup], target: Path,
                 preview: int | None, frame: Frame, pal: Palette,
-                emission_sigma: float | None = None):
+                emission_sigma: float | None = None, plateaus: np.ndarray | None = None):
     """Add weight × merged layer × palette colour of each group into planar ``acc`` (frame
     area). With ``emission_sigma``, each layer contributes only its emission above its own
-    sky (``lrgb.emission``). Returns the frame's WCS (None if no layer could be read)."""
+    sky (``lrgb.emission``). With ``plateaus`` (frame-shaped bool), the layers' saturated-hole
+    plateaus (``lrgb.flat_plateau``) are marked in it. Returns the frame's WCS (None if no
+    layer could be read)."""
     wcs = None
     for g in groups:
         path = merge.merged_path(target, g.name, preview)
@@ -172,6 +174,11 @@ def _accumulate(acc: np.ndarray, footprint: np.ndarray, groups: list[FilterGroup
             footprint[a] |= fp
             for c in range(len(rgb)):
                 acc[c][a] += vals * rgb[c]
+            if plateaus is not None:  # with a one-row halo so strip edges see their neighbours
+                h0, h1 = max(y0 - ly + r0 - 1, 0), min(y0 - ly + r1 + 1, layer.data.shape[0])
+                flat = lrgb.flat_plateau(layer.data[h0:h1, x0 - lx : x1 - lx])
+                top = (y0 - ly + r0) - h0
+                plateaus[a] |= flat[top : top + (r1 - r0)]
 
         run_strips(rows, [(r, min(r + STRIP_ROWS, y1 - y0)) for r in range(0, y1 - y0, STRIP_ROWS)], None)
         del layer
@@ -223,11 +230,17 @@ def render(target: Path, settings: Settings, groups: list[FilterGroup],
     bg_fp = np.zeros(frame.shape, dtype=bool)
     bg_groups = background_groups(groups)
     log.info("  background: %s", ", ".join(g.name for g in bg_groups))
-    wcs = _accumulate(bg, bg_fp, bg_groups, target, preview, frame, settings_palette(groups, settings))
+    plateaus = np.zeros(frame.shape, dtype=bool)
+    wcs = _accumulate(bg, bg_fp, bg_groups, target, preview, frame, settings_palette(groups, settings),
+                      plateaus=plateaus)
     if not bg_fp.any():
         raise ValueError(f"no background data inside the {settings.crop!r} frame")
     clamp_planar(bg)
     lrgb.scale_channels(bg, lrgb.balance_factors(bg, bg_fp))
+    scale = 1.0 / preview if preview and preview > 1 else 1.0
+    n = lrgb.neutralise_plateaus(bg, plateaus, scale)
+    log.info("  saturated cores neutralised: %d", n)
+    del plateaus
     white = float(percentile_or(planar_luminance_sample(bg, bg_fp),
                                 settings.stretch.white_percentile, 1.0)) or 1.0
     lrgb.scale_channels(bg, (1.0 / white,) * 3)  # linear background: white-percentile luminance = 1
@@ -240,7 +253,6 @@ def render(target: Path, settings: Settings, groups: list[FilterGroup],
         lrgb.replace_luminance(bg, bg_fp, lum[0], lum_fp)
         del lum, lum_fp
     lrgb.saturate(bg, settings.saturation)
-    scale = 1.0 / preview if preview and preview > 1 else 1.0
     compression = None
     if settings.stretch.highlights < 1:
         compression = lrgb.compress_highlights_multiscale(bg, scale=scale,

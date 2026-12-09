@@ -99,14 +99,37 @@ def test_clip_scale_can_keep_values_above_the_upper_limit():
     np.testing.assert_allclose(out, [0.0, 0.0, 1.0, 3.0])
 
 
-def test_fill_holes_uses_the_brightest_rim_value():
+def _star(n=31, peak=50.0, sky=1.0):
+    y, x = np.mgrid[0:n, 0:n]
+    c = n // 2
+    return (sky + peak * np.exp(-((y - c) ** 2 + (x - c) ** 2) / 8.0)).astype(np.float32), c
+
+
+def test_fill_holes_fills_saturated_core_with_brightest_rim_value():
     from jwstcomp.align import fill_holes
-    d = np.ones((9, 9), dtype=np.float32)
-    d[3:6, 3:6] = np.nan
-    d[2, 4] = 7.0
+    d, c = _star()
+    d[c - 1:c + 2, c - 1:c + 2] = np.nan
+    rim_max = float(np.nanmax(d[c - 2:c + 3, c - 2:c + 3]))
     fill_holes(d, 2.0)
-    assert (d[3:6, 3:6] == 7.0).all()
-    d[3:6, 3:6] = np.nan
-    d[2, 4] = 1.0
-    fill_holes(d, 2.0)
-    assert (d[3:6, 3:6] == 2.0).all()  # never below the given floor
+    assert (d[c - 1:c + 2, c - 1:c + 2] == rim_max).all()
+    d[c - 1:c + 2, c - 1:c + 2] = np.nan
+    fill_holes(d, 1000.0)
+    assert (d[c - 1:c + 2, c - 1:c + 2] == 1000.0).all()  # never below the given floor
+
+
+def test_fill_holes_leaves_masked_regions_with_sky_like_rim():
+    from jwstcomp.align import fill_holes
+    rng = np.random.default_rng(0)
+    d = (0.03 + 0.002 * rng.standard_normal((80, 80))).astype(np.float32)
+    d[30:50, 30:50] = np.nan  # masked detector region, rim = sky
+    fill_holes(d, 1.0)
+    assert np.isnan(d[30:50, 30:50]).all()
+
+
+def test_fill_holes_inpaints_small_bad_pixels_from_their_rim():
+    from jwstcomp.align import fill_holes
+    rng = np.random.default_rng(1)
+    d = (0.5 + 0.01 * rng.standard_normal((40, 40))).astype(np.float32)
+    d[20, 20] = np.nan  # bad pixel in smooth emission
+    fill_holes(d, 1.0)
+    assert abs(d[20, 20] - 0.5) < 0.05  # rim median, not the bright floor
